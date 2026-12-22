@@ -18,9 +18,17 @@ html,body{margin:0;overflow:hidden;background:#000;color:#fff;font-family:sans-s
 </head>
 <body>
 <div id="tip"></div><div id="aim">+</div>
+<script>
+// показывает на экране, почему игра не запустилась
+function fail(text){ var t = document.getElementById('tip'); t.className = ''; t.style.zIndex = 9999; t.textContent = 'ОШИБКА: ' + text; }
+addEventListener('error', function(e){ fail(e.message || 'не загрузился файл ' + (e.target.src || e.target.href || 'скрипта игры или three.js')); }, true);
+addEventListener('unhandledrejection', function(e){ fail(String(e.reason)); });
+setTimeout(function(){ if (!window.gameStarted) { var t = document.getElementById('tip'); if (!t.textContent) fail('игра не запустилась: вероятно, не загрузилась библиотека three.js с cdn.jsdelivr.net'); } }, 8000);
+</script>
 <script type="module">
 import * as THREE from 'three';
 import {VRButton} from 'three/addons/webxr/VRButton.js';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 const V = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
 const rnd = (a,b) => a + Math.random()*(b-a);
@@ -29,7 +37,7 @@ const renderer = new THREE.WebGLRenderer({antialias:true});
 renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
 document.body.append(renderer.domElement, VRButton.createButton(renderer));
-let hq = true;
+let hq = false; // максимум слишком тяжёл для шлема
 function quality(){
   renderer.setPixelRatio(hq ? 3840/Math.max(innerWidth, innerHeight) : Math.min(devicePixelRatio, 1.5));
   renderer.setSize(innerWidth, innerHeight);
@@ -42,7 +50,7 @@ renderer.xr.setSession = session => {
   return startSession(session);
 };
 const btn = document.createElement('button');
-btn.textContent = 'Качество: максимум';
+btn.textContent = 'Качество: обычное';
 btn.style.cssText = 'position:fixed;right:12px;bottom:12px;padding:10px;z-index:1000';
 btn.onclick = () => { hq = !hq; btn.textContent = hq ? 'Качество: максимум' : 'Качество: обычное'; quality(); };
 document.body.append(btn);
@@ -73,6 +81,26 @@ const unit = new THREE.BoxGeometry(1,1,1);
 function box(w,h,d,color,x=0,y=0,z=0,parent=scene){
   const m = new THREE.Mesh(unit, mat(color));
   m.scale.set(w,h,d); m.position.set(x,y,z); parent.add(m);
+  return m;
+}
+
+// склейка деталей в одну модель: меньше вызовов отрисовки, выше FPS
+const vmat = new THREE.MeshLambertMaterial({vertexColors:true});
+function bake(group, skip=[]){
+  const list = group.children.filter(o => o.isMesh && !o.isInstancedMesh && !skip.includes(o) && o.material.isMeshLambertMaterial && !o.material.map);
+  if (!list.length) return null;
+  const geos = list.map(o => {
+    o.updateMatrix();
+    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    g.applyMatrix4(o.matrix);
+    const c = o.material.color, a = new Float32Array(g.attributes.position.count*3);
+    for (let i=0;i<a.length;i+=3) a.set([c.r,c.g,c.b], i);
+    g.setAttribute('color', new THREE.BufferAttribute(a,3));
+    return g;
+  });
+  const m = new THREE.Mesh(mergeGeometries(geos), vmat);
+  geos.forEach(g => g.dispose());
+  group.remove(...list); group.add(m);
   return m;
 }
 
@@ -160,6 +188,7 @@ function buildMap(){
   if (world){
     scene.remove(world);
     ground.geometry.dispose();
+    world.userData.baked?.geometry.dispose();
     for (const m of new Set(solids.map(o => o.material))){ m.map?.dispose(); m.dispose(); }
   }
   world = new THREE.Group(); scene.add(world);
@@ -198,6 +227,7 @@ function buildMap(){
     mesh(new THREE.ConeGeometry(rnd(14,22), rnd(10,26), 5), level%5 === 4 ? 0x20264a : 0x6c7f8c, Math.cos(a)*90, 4, Math.sin(a)*90);
   }
   for (let i=0;i<18;i++) mesh(new THREE.IcosahedronGeometry(rnd(2,4),0), 0xffffff, rnd(-70,70), rnd(25,35), rnd(-70,70)).scale.y = .35;
+  world.userData.baked = bake(world, [...solids, ground]);
   decorate(M);
   world.updateMatrixWorld(true);
 }
@@ -231,7 +261,19 @@ const GUNS = {
   shotgun: {name:'Дробовик', dmg:12, rate:.9,  mag:6,  spread:.07,  pellets:8, len:.55, color:0x5a3318, time:2.2, kick:2, freq:180},
   sniper:  {name:'Снайперка', dmg:80, rate:1.4, mag:5, spread:.001, pellets:1, len:.85, color:0x3b4a2a, time:2.4, kick:2.5, freq:120}
 };
+const gunCache = {};
 function gunModel(type){
+  if (!gunCache[type]){
+    const proto = buildGun(type);
+    for (const part of [proto, ...proto.children.filter(o => o.isGroup)]) bake(part);
+    gunCache[type] = proto;
+  }
+  const m = gunCache[type].clone();
+  const [mag, bolt, shell] = m.children; // первые три группы
+  m.userData = {mag, bolt, shell};
+  return m;
+}
+function buildGun(type){
   const g = GUNS[type], m = new THREE.Group(), L = g.len, dark = 0x15171a, steel = 0x6b7078;
   const group = () => { const p = new THREE.Group(); m.add(p); return p; };
   const mag = group(), bolt = group(), shell = group();
@@ -259,7 +301,6 @@ function gunModel(type){
     }
   }
   shell.visible = false;
-  m.userData = {mag, bolt, shell};
   return m;
 }
 function animateGun(vr){
@@ -394,10 +435,12 @@ function makeBot(color){
   };
   const legs = [limb(-.14,.85,camo,.11,false), limb(.14,.85,camo,.11,false)];
   const arms = [limb(-.32,1.48,camo,.08,true), limb(.32,1.48,camo,.08,true)];
+  const solidParts = [head];
+  for (const g of [body, ...legs, ...arms]){ const m = bake(g, [head]); if (m) solidParts.push(m); }
   shadow(0,0,.5,.5,root);
   scene.add(root);
   root.position.copy(freeSpot(1));
-  return {root, body, parts, head, legs, arms, hp:100, gun:null, model:null, cd:1, step:0, dead:0, goal:freeSpot(1)};
+  return {root, body, parts: solidParts, head, legs, arms, hp:100, gun:null, model:null, cd:1, step:0, dead:0, goal:freeSpot(1)};
 }
 function arm(bot, type){
   if (bot.model) bot.arms[1].remove(bot.model);
@@ -532,7 +575,7 @@ function reset(){
   holes.forEach(h => scene.remove(h)); holes = [];
   bits.forEach(b => scene.remove(b.m)); bits = [];
   chests.forEach(c => scene.remove(c.g)); chests = [];
-  bots.forEach(b => scene.remove(b.root));
+  bots.forEach(b => { b.parts.forEach(m => m.geometry.dispose()); scene.remove(b.root); });
   loot.forEach(l => scene.remove(l.m));
   loot = [];
   if (weapon3d){ weapon3d.removeFromParent(); weapon3d = null; }
@@ -693,6 +736,7 @@ function updateBot(b, dt, p){
 setTimeout(() => document.getElementById('tip').classList.add('gone'), 7000);
 const clock = new THREE.Clock();
 reset();
+window.gameStarted = true;
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), .05);
   const p = head();
@@ -744,6 +788,6 @@ renderer.setAnimationLoop(() => {
   renderer.render(scene, camera);
 });
 </script>
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');</script>
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function(){});</script>
 </body>
 </html>

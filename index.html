@@ -38,6 +38,42 @@ body.novr #VRButton{display:none!important}
 "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
 </script>
 <link rel="manifest" href="manifest.webmanifest">
+<style>
+/* телефон: компактное лобби с прокруткой */
+@media (pointer:coarse){
+#chat{max-width:min(340px,62vw)!important;max-height:calc(100dvh - 64px)!important;overflow-y:auto!important;top:56px!important;bottom:auto!important;padding:6px!important;font-size:13px!important;pointer-events:auto!important;touch-action:pan-y;overscroll-behavior:contain;background:rgba(5,12,28,.82);border-radius:12px}
+#chat *{font-size:13px!important}
+#chat button{min-height:38px;padding:6px 10px!important;margin:2px!important;border-radius:9px;width:auto!important}
+#chat input{min-height:36px;padding:4px 8px!important;width:60%!important;min-width:0}
+#chat.mini{display:none!important}
+#go{bottom:8px;padding:12px 28px;font-size:18px}
+}
+#fold{position:fixed;left:8px;top:8px;z-index:8000;min-height:42px;padding:8px 14px;font:bold 15px sans-serif;color:#fff;background:#37f;border:0;border-radius:12px}
+#fold[hidden]{display:none}
+</style>
+<style>
+#reg>div{max-height:92dvh;overflow:auto}
+#reg nav{display:flex;gap:8px}#reg nav button{flex:1}
+#reg input[hidden]{display:none}
+#reg label input{width:auto}
+#hurt{position:fixed;inset:0;z-index:20;pointer-events:none;box-shadow:inset 0 0 90px 30px #f00;opacity:0;transition:opacity .3s}
+</style>
+<style>
+#lob{position:fixed;inset:0;z-index:8500;overflow:auto;background:rgba(5,12,28,.94);color:#fff;font:16px sans-serif;padding:12px;animation:fade .3s}
+#lob[hidden]{display:none}
+#lob>div{max-width:560px;margin:auto;display:grid;gap:10px}
+#lob button{font:bold 16px sans-serif;color:#fff;background:#22407a;border:0;border-radius:12px;padding:12px;min-height:46px}
+#lob .code{font:bold 34px monospace;letter-spacing:6px;text-align:center;background:#14264a}
+#lob .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#lob .team{display:grid;gap:6px;align-content:start;padding:8px;border-radius:14px;background:#14264a;border:2px solid var(--c)}
+#lob .team>button:first-child{background:var(--c)}
+#lob .p{display:flex;justify-content:space-between;align-items:center;background:#0b1730;border-radius:8px;padding:6px 8px;overflow-wrap:anywhere;animation:pop .35s}
+#lob .p button{min-height:32px;padding:4px 10px;background:#a22}
+#lob .start{background:#1fa85a;font-size:22px;padding:16px}
+body.inlob #chat,body.inlob #go,body.inlob #fold{display:none!important}
+#back{position:fixed;right:8px;bottom:8px;z-index:8000;font:bold 16px sans-serif;color:#fff;background:#37f;border:0;border-radius:12px;padding:12px 18px}
+#back[hidden]{display:none}
+</style>
 </head>
 <body>
 <div id="tip"></div><div id="aim"></div><div id="scope" hidden></div><div id="touch" hidden></div><button id="pause" hidden>Меню</button><div id="fps"></div><div id="chat" hidden></div><div id="ui"></div>
@@ -80,7 +116,7 @@ const renderer = new THREE.WebGLRenderer({antialias:true});
 renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
 document.body.append(renderer.domElement, VRButton.createButton(renderer, {optionalFeatures:['hand-tracking']}));
-const DEF = {mode:'auto',sens:1,tsens:1,inv:0,hand:'right',size:1,moveHand:'left',turn:30,gfx:1,fov:75,grass:1,weather:1,volume:100,vibro:1,hud:1,cross:'#ffffff',laser:0,csize:18,fps:0,map:0,bots:7,diff:1,zone:.35,keys:{}};
+const DEF = {vrsmooth:1,mode:'auto',sens:1,tsens:1,inv:0,hand:'right',size:1,moveHand:'left',turn:30,gfx:1,fov:75,grass:1,weather:1,volume:100,vibro:1,hud:1,cross:'#ffffff',laser:0,csize:18,fps:0,map:0,bots:7,diff:1,zone:.35,keys:{}};
 let cfg = {...DEF};
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('br-cfg'))); } catch {}
 let gfx = cfg.gfx, hq = gfx === 2; // 0 низкая, 1 средняя, 2 высокая
@@ -768,7 +804,7 @@ function hurtBot(bot, dmg, mine){
   if (bot.hp > 0) return;
   bot.dead = .001;
   if (mine){
-    money += 100; beep(1000,.25);
+    money += 100; beep(1000,.25); onKill();
     const away = bot.root.position.clone().sub(head()); away.y = 0; away.normalize().multiplyScalar(3.5);
     bot.vel = V(away.x, 2.8, away.z);
   }
@@ -883,7 +919,7 @@ function fire(){
   const g = GUNS[me.gun];
   me.ammo--; me.cd = g.rate; kick = 1;
   if (!renderer.xr.isPresenting) camera.rotation.x = Math.min(1.4, camera.rotation.x + g.kick*.007); // отдача камеры buzz(Math.min(1,g.kick*.5), 50);
-  shot(me.gun); if (lobby) send({t:'shot', gun:me.gun, p:muzzle.toArray()});
+  shot(me.gun); botHear(muzzle, me.gun === 'pistol' ? 40 : 55); if (lobby) send({t:'shot', gun:me.gun, p:muzzle.toArray()});
   weapon3d.updateWorldMatrix(true,false);
   const muzzle = weapon3d.localToWorld(V(0,0,-g.len));
   bit(weapon3d.localToWorld(V(.05,.03,-.08)), 0xd4a017, .022, V(rnd(.8,1.5),rnd(1,2),rnd(-.3,.3)).applyQuaternion(rig.quaternion), .6); // гильза
@@ -983,7 +1019,7 @@ function removeCorpse(){
 function die(){
   menu.visible = false; jumpY = jumpV = 0;
   if (lobby) lobby.deaths++; else deaths++;
-  dying = 3; me.reload = 0; mouse = false; crouch = false;
+  onDie(); dying = 3; me.reload = 0; mouse = false; crouch = false;
   beep(200,.9,.2); buzz(1,400);
 }
 function showBody(){
@@ -1241,7 +1277,15 @@ function controls(dt){
       if (xb && !c.userData.xb) toggleMenu();
       c.userData.xb = xb;
     } else {
-      if (s.handedness !== cfg.moveHand && Math.abs(x) > .7 && !turned){ // поворот рывком вокруг головы
+      if (cfg.vrsmooth){ // плавный поворот: чем сильнее наклон стика, тем быстрее
+        if (s.handedness !== cfg.moveHand){
+          const now = performance.now(), dt = Math.min(.05, (now - (c.userData.turnAt ?? now))/1000); c.userData.turnAt = now;
+          if (Math.abs(x) > .15){
+            const a = -x*2.6*dt, p = head();
+            rig.position.sub(p).applyAxisAngle(V(0,1,0), a).add(p); rig.rotation.y += a;
+          }
+        }
+      } else if (s.handedness !== cfg.moveHand && Math.abs(x) > .7 && !turned){ // поворот рывком вокруг головы
         const a = -Math.sign(x)*cfg.turn*Math.PI/180, p = head();
         rig.position.sub(p).applyAxisAngle(V(0,1,0), a).add(p);
         rig.rotation.y += a; turned = true;
@@ -1284,16 +1328,22 @@ function updateBot(b, dt, p){
   const eye = V(pos.x,1.6,pos.z);
   const hidden = dying > 0 || safe > 0; // мёртвого и только что ожившего игрока не трогаем
   if ((b.look = (b.look ?? Math.random()*.25) - dt) <= 0){
-    b.look = .25; b.enemy = null;
+    b.look = .25; const prev = b.enemy; b.enemy = null;
     let best = 28;
     if (b.gun) for (const o of [null, ...bots]){
       if (o ? o === b || o.dead : hidden) continue;
       const at = o ? V(o.root.position.x,1.3,o.root.position.z) : p;
       const d = eye.distanceTo(at);
-      if (d < best && visible(eye,at)){ best = d; b.enemy = o ?? 'player'; }
+      if (d < best && notices(b, at, d, !o) && visible(eye,at)){ best = d; b.enemy = o ?? 'player'; }
     }
   }
-  let target = null, dist = 28;
+  if (b.look === .25){
+if (b.enemy && !prev) b.cd = Math.max(b.cd, [1.3,.8,.4][cfg.diff]); // не стреляет мгновенно
+if (b.enemy === 'player') (b.seen ??= V(0,0,0)).set(p.x,0,p.z);
+else if (prev === 'player' && b.seen) b.goal.copy(b.seen); // идёт туда, где видел в последний раз
+}
+if (b.heard && !b.enemy && (b.wait -= dt) <= 0){ b.goal.copy(b.heard); b.heard = null; }
+let target = null, dist = 28;
   const en = b.enemy;
   if (en === 'player' && !hidden) target = {p, player:true};
   else if (en && en !== 'player' && !en.dead) target = {p:V(en.root.position.x,1.3,en.root.position.z), bot:en};
@@ -1363,7 +1413,7 @@ const SET = {
   'Управление':[['mode','Устройство',[['auto','Авто'],['pc','ПК'],['phone','Телефон'],['tablet','Планшет'],['vr','VR']]]],
   'ПК':[['sens','Чувствительность мыши',speed],['inv','Инверсия по вертикали',onoff]],
   'Телефон и планшет':[['tsens','Скорость обзора',speed],['hand','Кнопка огня',[['right','Справа'],['left','Слева']]],['size','Размер кнопок',[[.8,'Мелкие'],[1,'Средние'],[1.3,'Крупные']]]],
-  'VR':[['moveHand','Стик ходьбы',[['left','Левый'],['right','Правый']]],['turn','Угол поворота',nums(15,30,45,90)],['laser','Луч прицела',onoff]],
+  'VR':[['moveHand','Стик ходьбы',[['left','Левый'],['right','Правый']]],['vrsmooth','Поворот стиком',[[1,'Плавный'],[0,'Рывками']]],['turn','Угол рывка',nums(15,30,45,90)],['laser','Луч прицела',onoff]],
   'Графика':[['gfx','Качество',GFX.map((t,i) => [i,t])],['fov','Угол обзора',nums(60,75,90,105)],['grass','Трава',onoff],['weather','Погода',onoff]],
   'Звук и интерфейс':[['volume','Громкость',nums(0,25,50,75,100)],['vibro','Вибрация',onoff],['hud','Панель здоровья',onoff],['cross','Цвет прицела',[['#ffffff','Белый'],['#55ff66','Зелёный'],['#ffee33','Жёлтый'],['#ff44aa','Розовый']]],['csize','Размер прицела',[[12,'Малый'],[18,'Средний'],[28,'Большой']]],['fps','Счётчик FPS',onoff]],
   'Игра':[['map','Карта',MAPS.map((m,i) => [i,m.name])],['bots','Ботов',nums(3,7,10,14,20)],['diff','Сложность',[[0,'Легко'],[1,'Нормально'],[2,'Тяжело']]],['zone','Сужение зоны',[[0,'Нет'],[.2,'Медленно'],[.35,'Обычно'],[.7,'Быстро']]]]
@@ -1396,6 +1446,7 @@ el('button','Создать лобби',box,() => go(true));
     return;
   }
   if (page === 'main'){
+el('p', statsText(), box);
     if (started) el('button','Продолжить',box,play);
     el('button', started ? 'Новая офлайн-игра' : 'Играть офлайн', box, () => chooseMap(i => startOffline(i)));
     if (!lobby){
@@ -1405,7 +1456,7 @@ el('button','Создать лобби',box,() => go(true));
     if (cfg.diff === i) b.style.outline = '3px solid #fff';
   });
 }
-el('button','Лобби с друзьями',box,() => register(() => show('join')));
+el('button','🎮 Играть с друзьями',box,() => register(openPlay));
     el('button','Общая комната',box,() => register(openHall));
 el('button','Настройки',box,() => show('set'));
     el('p',note,box);
@@ -1721,6 +1772,8 @@ function receive(from, m){
   if (m.t === 'start'){ if (!lobby.host) startMatch(m); return; }
   if (m.t === 'team'){ if (lobby.host) setTeam(id, m.team); return; }
 if (m.t === 'teams'){ if (!lobby.host){ lobby.teams = m.teams ?? {}; paintTeams(); } return; }
+if (m.t === 'frag'){ if (lobby.host) addFrag(id); return; }
+if (m.t === 'score'){ if (!lobby.host) showScore(m.s, m.win); return; }
 if (m.t === 'full'){ if (!lobby.host) toast('В этой команде уже больше игроков'); return; }
 if (m.t === 'kick'){ if (!lobby.host) kicked(); return; } // гость не может никого исключить
 if (lobby.host) send({...m, id}, from);
@@ -1947,7 +2000,7 @@ renderer.setAnimationLoop(() => {
     }
     if (dying) {}
     else if (me.hp <= 0) die();
-    else if (!lobby && bots.every(b => b.dead)){ over = performance.now(); result = 'ПОБЕДА! Курок: дальше'; }
+    else if (!lobby && bots.every(b => b.dead)){ over = performance.now(); result = 'ПОБЕДА! Курок: дальше'; onWin(); }
   } else for (const b of bots) if (b.dead) updateBot(b, dt, p);
 
   zone.scale.set(radius,1,radius);
@@ -2027,29 +2080,43 @@ async function register(done){
   if (myNick) return done();
   if (document.getElementById('reg')) return;
   const wrap = document.body.appendChild(document.createElement('div')); wrap.id = 'reg';
-  wrap.innerHTML = '<div><b>Аккаунт</b><input maxlength="16" placeholder="Ник"><input type="password" placeholder="Пароль (от 6 знаков)"><p></p><button>Создать аккаунт</button><button>Войти</button><button>Назад</button></div>';
-  const card = wrap.firstChild, [name, pass] = card.querySelectorAll('input'), msg = card.querySelector('p'), [make, enter, back] = card.querySelectorAll('button');
+  wrap.innerHTML = '<div><b>🎮 Last Squad</b><nav><button>Вход</button><button>Регистрация</button></nav><input maxlength="16" placeholder="Ник" autocapitalize="none" autocomplete="username"><input type="password" placeholder="Пароль (от 6 знаков)"><input type="password" placeholder="Повторите пароль"><label><input type="checkbox"> Показать пароль</label><p></p><button></button><button>Назад</button></div>';
+  const card = wrap.firstChild, [name, pass, again, eye] = card.querySelectorAll('input'), msg = card.querySelector('p');
+  const [tabIn, tabNew, ok, back] = card.querySelectorAll('button');
+  let create = false;
   const bad = text => { msg.textContent = text; card.classList.remove('bad'); void card.offsetWidth; card.classList.add('bad'); };
-  const submit = async create => {
+  const mode = c => { create = c; again.hidden = !c; msg.textContent = ''; ok.textContent = c ? 'Создать аккаунт' : 'Войти';
+    tabIn.style.opacity = c ? .45 : 1; tabNew.style.opacity = c ? 1 : .45; };
+  const submit = async () => {
     const nick = name.value.trim();
+    if (ok.disabled) return;
     if (!/^[a-z0-9][a-z0-9_]{1,14}[a-z0-9]$/i.test(nick)) return bad('Ник: 3–16 знаков, латиница, цифры, _ в середине');
     if (pass.value.length < 6) return bad('Пароль минимум 6 знаков');
-    make.disabled = enter.disabled = true; msg.textContent = 'Подождите…';
+    if (create && pass.value !== again.value) return bad('Пароли не совпадают');
+    ok.disabled = true; msg.textContent = '⏳ Подождите…';
     try {
       const run = create ? F.createUserWithEmailAndPassword : F.signInWithEmailAndPassword;
       const {user} = await run(F.auth, nick.toLowerCase() + '@game.local', pass.value);
       if (create) await F.updateProfile(user, {displayName:nick});
-      signedIn(); msg.textContent = 'Готово, ' + myNick + '!';
-      setTimeout(() => { wrap.remove(); done(); }, 700);
+      signedIn(); msg.textContent = '✅ Привет, ' + myNick + '!';
+      try { localStorage.setItem('br-name', myNick); } catch {}
+      setTimeout(() => { wrap.remove(); done(); }, 800);
     } catch (e) {
-      make.disabled = enter.disabled = false;
+      ok.disabled = false;
       bad({'auth/email-already-in-use':'Ник «' + nick + '» занят. Поменяйте ник',
         'auth/invalid-credential':'Неверный ник или пароль',
+        'auth/too-many-requests':'Слишком много попыток, подождите немного',
+        'auth/network-request-failed':'Нет интернета',
+        'auth/configuration-not-found':'В Firebase не включена Authentication',
         'auth/operation-not-allowed':'В Firebase не включён вход Email/Password'}[e.code] ?? 'Ошибка: ' + (e.code ?? e.message));
     }
   };
-  make.onclick = () => submit(true); enter.onclick = () => submit(false); back.onclick = () => wrap.remove();
-  name.onkeydown = pass.onkeydown = e => e.stopPropagation();
+  tabIn.onclick = () => mode(false); tabNew.onclick = () => mode(true);
+  ok.onclick = submit; back.onclick = () => wrap.remove();
+  eye.onchange = () => pass.type = again.type = eye.checked ? 'text' : 'password';
+  for (const f of [name, pass, again]) f.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') submit(); };
+  try { name.value = localStorage.getItem('br-name') ?? ''; } catch {}
+  mode(!name.value);
 }
 // анимация захода и кнопка старта у хозяина лобби
 function joined(name){
@@ -2193,6 +2260,151 @@ setInterval(() => {
   }
   paintTeams();
 }, 1000);
+
+// кнопка «свернуть лобби» для телефона
+const fold = document.body.appendChild(document.createElement('button')); fold.id = 'fold'; fold.hidden = true;
+fold.onclick = () => $('chat').classList.toggle('mini');
+let wasMatch = false;
+setInterval(() => {
+  fold.hidden = !lobby || $('chat').hidden || (!lobby.match || !navigator.maxTouchPoints);
+  if (lobby?.match && !wasMatch) $('chat').classList.add('mini'); // в бою панель сворачивается сама
+  wasMatch = !!lobby?.match;
+  fold.textContent = $('chat').classList.contains('mini') ? '☰ Лобби' : '✕ Свернуть';
+}, 200);
+
+// статистика, серии убийств, эффект ранения, лечение в офлайне
+let stats = {kills:0, wins:0}, streak = 0, lastKill = 0, lastHp = 100, lastHit = 0;
+try { stats = {...stats, ...JSON.parse(localStorage.getItem('ls-stats'))}; } catch {}
+const saveStats = () => { try { localStorage.setItem('ls-stats', JSON.stringify(stats)); } catch {} };
+function statsText(){
+  const rank = ['Новичок','Боец','Ветеран','Легенда'][[10,50,200].filter(n => stats.kills >= n).length];
+  return '⭐ ' + rank + ' · убийств: ' + stats.kills + ' · побед: ' + stats.wins;
+}
+function onKill(){
+  const now = performance.now(); streak = now - lastKill < 6000 ? streak + 1 : 1; lastKill = now;
+  stats.kills++; saveStats();
+  toast(streak > 1 ? '🔥 Серия x' + streak + '!' : '💥 Убийство! +100');
+}
+function onWin(){ stats.wins++; saveStats(); toast('🏆 Победа!'); }
+const hurtFx = document.body.appendChild(document.createElement('div')); hurtFx.id = 'hurt';
+setInterval(() => {
+  if (!me || over){ hurtFx.style.opacity = 0; return; }
+  if (me.hp < lastHp) lastHit = performance.now();
+  if (!lobby && !open && me.hp > 0 && me.hp < 60 && performance.now() - lastHit > 6000) me.hp = Math.min(60, me.hp + 1);
+  lastHp = me.hp;
+  hurtFx.style.opacity = !open && me.hp < 35 ? .7 : performance.now() - lastHit < 250 ? .5 : 0;
+}, 200);
+
+// ПОНЯТНЫЙ ЭКРАН МУЛЬТИПЛЕЕРА
+function openPlay(){
+  const card = panel('🎮 Игра с друзьями');
+  el('button','➕ Создать свою команду',card,() => { closeWin(); enterLobby(myNick, Math.random().toString(36).slice(2,7), true); });
+  el('div','или введите код друга:',card);
+  const code = el('input','',card); code.placeholder = 'Код из 5 знаков'; code.autocapitalize = 'none';
+  code.onkeydown = e => e.stopPropagation();
+  el('button','➡️ Войти к другу',card,() => {
+    const c = code.value.trim().toLowerCase();
+    if (!/^[a-z0-9]{1,16}$/.test(c)) return toast('Введите код');
+    closeWin(); enterLobby(myNick, c, false);
+  });
+  el('button','🌍 Общая комната',card,openHall);
+  el('button','Назад',card,closeWin);
+}
+const lob = document.body.appendChild(document.createElement('div')); lob.id = 'lob'; lob.hidden = true;
+const backBtn = document.body.appendChild(document.createElement('button')); backBtn.id = 'back'; backBtn.textContent = '👥 Команда'; backBtn.hidden = true;
+let lobShut = false, lobState = '';
+backBtn.onclick = () => { lobShut = false; lobState = ''; };
+function kickPlayer(id){
+  const c = lobby.conns.get(id);
+  if (c){ c.send({t:'kick'}); setTimeout(() => c.close(), 500); }
+}
+function drawLobby(){
+  const inLobby = !!lobby && !lobby.match && !open && !picker;
+  lob.hidden = !inLobby || lobShut; backBtn.hidden = !inLobby || !lobShut;
+  document.body.classList.toggle('inlob', !lob.hidden);
+  if (lob.hidden) return;
+  const players = [[lobby.peer?.id, myNick + ' (вы)'], ...[...lobby.people].map(([id, a]) => [id, a.name])];
+  const extra = [...$('chat').querySelectorAll('button')].filter(b => /^(Микрофон|Голос)/.test(b.textContent));
+  const state = JSON.stringify([players, lobby.teams, extra.map(b => b.textContent)]);
+  if (state === lobState) return;
+  lobState = state; lob.innerHTML = '';
+  const box = el('div','',lob);
+  el('div', lobby.host ? '1. Отправьте код другу  2. Выберите команду  3. Начинайте' : 'Выберите команду и ждите начала', box);
+  const code = el('button', lobby.code, box, () => navigator.clipboard?.writeText(lobby.code).then(() => toast('Код скопирован')));
+  code.className = 'code';
+  const cols = el('div','',box); cols.className = 'two';
+  for (const [t, [title, color]] of Object.entries(TEAMS)){
+    const col = el('div','',cols); col.className = 'team'; col.style.setProperty('--c', color);
+    el('button', lobby.teams[lobby.peer?.id] === t ? '✓ Вы здесь' : title + ': войти', col, () => askTeam(t));
+    for (const p of players) if (lobby.teams[p[0]] === t) playerRow(col, p);
+  }
+  const free = players.filter(p => !lobby.teams[p[0]]);
+  if (free.length){ el('div','Без команды:',box); free.forEach(p => playerRow(box, p)); }
+  if (lobby.host) el('button','▶ НАЧАТЬ БОЙ',box,() => chooseMap(hostStart)).className = 'start';
+  const tools = el('div','',box); tools.className = 'two';
+  el('button','✉️ Пригласить',tools,openHall);
+  el('button','💬 Чат и прогулка',tools,() => { lobShut = true; $('chat').classList.remove('mini'); });
+  for (const b of extra) el('button', b.textContent, tools, () => b.click());
+  el('button','🚪 Выйти',tools,() => location.reload());
+}
+function playerRow(parent, [id, name]){
+  const r = el('div','',parent); r.className = 'p'; el('span', name, r);
+  if (lobby.host && id !== lobby.peer?.id) el('button','✕',r,() => kickPlayer(id));
+}
+setInterval(drawLobby, 300);
+
+// СЛУХ И ЗРЕНИЕ БОТОВ
+function notices(b, at, d, isPlayer){
+  const sneak = isPlayer && crouch;
+  if (d < (sneak ? 2.5 : 4)) return true;
+  const dx = at.x - b.root.position.x, dz = at.z - b.root.position.z, y = b.root.rotation.y;
+  return d < (sneak ? 16 : 28) && (-Math.sin(y)*dx - Math.cos(y)*dz) / (Math.hypot(dx,dz) || 1) > .35; // видят только перед собой
+}
+function botHear(point, range){
+  if (lobby) return;
+  if (crouch) range *= .45;
+  for (const b of bots){
+    const d = Math.hypot(b.root.position.x - point.x, b.root.position.z - point.z);
+    if (b.dead || !b.gun || d > range) continue;
+    const miss = d*.12; // чем дальше, тем неточнее
+    b.heard = V(point.x + rnd(-miss,miss), 0, point.z + rnd(-miss,miss));
+    b.wait = rnd(.4,1.3)*[1.5,1,.6][cfg.diff];
+  }
+}
+let stepAt = null;
+setInterval(() => {
+  if (!me || lobby || open || over || dying > 0){ stepAt = null; return; }
+  const h = head().clone();
+  if (stepAt && Math.hypot(h.x - stepAt.x, h.z - stepAt.z) > .4) botHear(h, 14); // шаги (в присяде почти не слышно)
+  stepAt = h;
+}, 400);
+
+// СЧЁТ КОМАНД: до 10 устранений
+const WIN = 10;
+let score = {blue:0, red:0};
+const board = document.body.appendChild(document.createElement('div'));
+board.style.cssText = 'position:fixed;left:50%;top:6px;translate:-50% 0;z-index:25;font:bold 18px sans-serif;color:#fff;background:#0b1730cc;padding:6px 14px;border-radius:10px;pointer-events:none';
+board.hidden = true;
+function showScore(next, win){
+  score = next;
+  if (win){ toast('🏆 Победила ' + TEAMS[win][0].toLowerCase() + ' команда!'); if (lobby.teams[lobby.peer.id] === win) onWin(); }
+}
+function addFrag(victim){
+  const team = {blue:'red', red:'blue'}[lobby.teams[victim]];
+  if (!team) return;
+  const next = {...score, [team]: score[team] + 1}, win = next[team] >= WIN ? team : null;
+  showScore(next, win); send({t:'score', s:next, win});
+  if (win) score = {blue:0, red:0};
+}
+function onDie(){
+  if (!lobby?.match) return;
+  if (lobby.host) addFrag(lobby.peer.id); else send({t:'frag'});
+}
+setInterval(() => {
+  board.hidden = !(lobby?.match && lobby.teams[lobby.peer.id]);
+  if (!lobby?.match) score = {blue:0, red:0};
+  board.textContent = '🔵 ' + score.blue + ' : ' + score.red + ' 🔴';
+}, 300);
 </script>
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function(){});</script>
 </body>

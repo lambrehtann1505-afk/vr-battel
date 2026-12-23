@@ -109,6 +109,8 @@ import * as THREE from 'three';
 import {VRButton} from 'three/addons/webxr/VRButton.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
+let stats = {kills:0, wins:0}, streak = 0, lastKill = 0, lastHp = 100, lastHit = 0;
+try { stats = {...stats, ...JSON.parse(localStorage.getItem('ls-stats'))}; } catch {}
 const V = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
 const rnd = (a,b) => a + Math.random()*(b-a);
 
@@ -2273,8 +2275,6 @@ setInterval(() => {
 }, 200);
 
 // статистика, серии убийств, эффект ранения, лечение в офлайне
-let stats = {kills:0, wins:0}, streak = 0, lastKill = 0, lastHp = 100, lastHit = 0;
-try { stats = {...stats, ...JSON.parse(localStorage.getItem('ls-stats'))}; } catch {}
 const saveStats = () => { try { localStorage.setItem('ls-stats', JSON.stringify(stats)); } catch {} };
 function statsText(){
   const rank = ['Новичок','Боец','Ветеран','Легенда'][[10,50,200].filter(n => stats.kills >= n).length];

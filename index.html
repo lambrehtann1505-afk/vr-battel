@@ -76,6 +76,26 @@ body.inlob #chat,body.inlob #go,body.inlob #fold{display:none!important}
 #back{position:fixed;right:8px;bottom:8px;z-index:8000;font:bold 16px sans-serif;color:#fff;background:#37f;border:0;border-radius:12px;padding:12px 18px}
 #back[hidden]{display:none}
 </style>
+<style>
+#ui{background:linear-gradient(180deg,#0b0d10f2,#14181de0 55%,#0b0d10c0);padding-top:0}
+#ui nav{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin:0 -24px;padding:max(8px,env(safe-area-inset-top)) 8px 8px;background:#000d;border-bottom:1px solid #fff2}
+#ui nav button{background:none;border:0;border-bottom:3px solid transparent;text-transform:uppercase;color:#aeb4bd;padding:10px 14px}
+#ui nav button.on{color:#fff;border-bottom-color:#fff}
+#ui nav .go{background:#3c9a47;color:#fff;border-radius:3px;padding:10px 26px}
+#ui button,#ui select{background:#ffffff14;border:1px solid #ffffff2e;border-radius:3px}
+#ui .main button,#ui .main button:first-child{background:#ffffff12;border:0;border-left:4px solid #e0a526;color:#fff;text-transform:uppercase}
+#ui h2{color:#e0a526;text-transform:uppercase;font-size:18px}
+#ui .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;max-width:640px}
+#ui .inv .cards button{display:block;width:100%;margin:0;border-left:0;min-height:64px;font-size:15px}
+#fig{position:relative;width:120px;height:210px;margin:0 auto}
+#fig i{position:absolute;background:var(--s);border-radius:8px}
+#fig i:nth-child(1){left:40px;top:0;width:40px;height:44px;background:#d9a07a;border-radius:50%}
+#fig i:nth-child(2){left:30px;top:48px;width:60px;height:76px}
+#fig i:nth-child(3),#fig i:nth-child(4){left:8px;top:50px;width:18px;height:80px;border-bottom:14px solid var(--k)}
+#fig i:nth-child(4){left:94px}
+#fig i:nth-child(5),#fig i:nth-child(6){left:34px;top:126px;width:23px;height:82px;background:var(--p)}
+#fig i:nth-child(6){left:63px}
+</style>
 </head>
 <body>
 <div id="tip"></div><div id="aim"></div><div id="scope" hidden></div><div id="touch" hidden></div><button id="pause" hidden>Меню</button><div id="fps"></div><div id="chat" hidden></div><div id="ui"></div>
@@ -105,7 +125,6 @@ setTimeout(function(){ if (!window.gameStarted) { var t = document.getElementByI
 @keyframes glow{50%{scale:1.07;box-shadow:0 0 36px #4f8}}
 @keyframes join{0%{transform:translateY(-60px) scale(.6);opacity:0}15%,80%{transform:none;opacity:1}100%{transform:translateY(-30px);opacity:0}}
 </style>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script type="module">
 import * as THREE from 'three';
 import {VRButton} from 'three/addons/webxr/VRButton.js';
@@ -122,8 +141,17 @@ renderer.xr.enabled = true;
 const vrBtn = VRButton.createButton(renderer, {optionalFeatures:['hand-tracking']});
 document.body.append(renderer.domElement, vrBtn);
 Promise.resolve(navigator.xr?.isSessionSupported('immersive-vr')).then(ok => { if (!ok) vrBtn.hidden = true; }).catch(() => {});
-const DEF = {vrsmooth:1,mode:'auto',sens:1,tsens:1,inv:0,hand:'right',size:1,moveHand:'left',turn:30,gfx:1,fov:75,grass:1,weather:1,volume:100,vibro:1,hud:1,touch:{},vr:{},cross:'#ffffff',laser:0,csize:18,fps:0,map:0,bots:7,diff:1,zone:.35,keys:{}};
+const DEF = {vrsmooth:1,mode:'auto',sens:1,tsens:1,inv:0,hand:'right',size:1,moveHand:'left',turn:30,gfx:1,fov:75,grass:1,weather:1,volume:100,vibro:1,hud:1,touch:{},vr:{},cross:'#ffffff',laser:0,csize:18,fps:0,char:0,wskin:0,map:0,bots:7,diff:1,zone:.35,keys:{}};
 let cfg = {...DEF};
+// скины: персонаж [название, куртка, штаны, кожа/перчатки] и оружие [название, свечение]
+const CHARS = [['Боец',0x4b5a32,0x252b38,0xd9a07a],['Спецназ',0x1f2937,0x111827,0x222222],['Пустыня',0xb89a62,0x6b5a3a,0x7a5a3a],['Арктика',0xe5edf5,0x94a3b8,0x334155],['Алый',0xb91c1c,0x1c1917,0x111111],['Неон',0x0891b2,0x3b0764,0x22d3ee]];
+const WSKINS = [['Обычный',0],['Золото',0x8a6200],['Рубин',0x6a0808],['Океан',0x08286a],['Изумруд',0x086a38],['Фуксия',0x6a0a55]];
+const charSkin = i => CHARS[i] ?? CHARS[0];
+const wmats = {};
+function paintGun(model){
+  const c = (WSKINS[cfg.wskin] ?? WSKINS[0])[1];
+  if (c) model.traverse(o => { if (o.isMesh) o.material = wmats[c] ??= new THREE.MeshLambertMaterial({vertexColors:true, emissive:c}); });
+}
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('br-cfg'))); } catch {}
 let gfx = cfg.gfx, hq = gfx === 2; // 0 низкая, 1 средняя, 2 высокая
 const GFX = ['низкая','средняя','высокая'];
@@ -843,13 +871,13 @@ function hitMarker(){
 
 // боты
 let bots = [];
-function makeBot(color){
+function makeBot(color, suit){
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
   const add = (geo,c,x,y,z,parent=body) => { const m = new THREE.Mesh(geo, mat(c)); m.position.set(x,y,z); parent.add(m); return m; };
   const cap = (r,l) => new THREE.CapsuleGeometry(r,l,4,10), ball = r => new THREE.SphereGeometry(r,14,10);
   const tube = (top,bottom,h) => new THREE.CylinderGeometry(top,bottom,h,12);
-  const camo = [0x4b5a32,0x6b6440,0x3f4a3a,0x4a4f5c][color%4], dark = 0x2a2d22, black = 0x141414;
+  const camo = suit ?? [0x4b5a32,0x6b6440,0x3f4a3a,0x4a4f5c][color%4], dark = 0x2a2d22, black = 0x141414;
   const skin = [0xe0b090,0xc68a65,0x8d5a3c][color%3], hair = [0x2b1d12,0x6b4a2a,0x111111][color%5%3];
   // туловище: грудь шире пояса, плечи, шея и снаряжение
   add(tube(.25,.18,.55),camo,0,1.23,0).scale.z = .68;
@@ -910,6 +938,89 @@ function arm(bot, type){
   bot.model.position.y = -.75; bot.model.rotation.x = -Math.PI/2;
   bot.arms[1].add(bot.model);
 }
+// сложность меняет размер и количество ботов: легко, нормально, тяжело
+const DIFF_SIZE = [.75, 1, 1.3], DIFF_COUNT = [.6, 1, 1.5];
+const botCount = diff => Math.round(Math.min(cfg.bots+level, 20)*DIFF_COUNT[diff]);
+const BOT_COLORS = [0xc0392b,0x8e44ad,0xd35400,0x2980b9,0x16a085,0x7f8c8d,0xf1c40f,0xe84393,0x34495e];
+let botDiff = 1;
+function spawnBot(i){
+  const b = makeBot(BOT_COLORS[i%BOT_COLORS.length]);
+  b.root.scale.setScalar(DIFF_SIZE[cfg.diff]);
+  Object.assign(b, {guns:[], blade:null, skip:new Set()});
+  if (b.root.position.distanceTo(rig.position) < 20) b.root.position.z -= 30;
+  return b;
+}
+function syncBots(){ // сложность поменяли посреди игры
+  if (lobby || botDiff === cfg.diff) return;
+  let extra = botCount(cfg.diff) - botCount(botDiff);
+  botDiff = cfg.diff;
+  for (const b of bots) b.root.scale.setScalar(DIFF_SIZE[cfg.diff]);
+  if (over) return;
+  for (; extra > 0; extra--) bots.push(spawnBot(bots.length));
+  const far = b => b.root.position.distanceTo(rig.position);
+  const alive = bots.filter(b => !b.dead).sort((a,c) => far(c) - far(a));
+  for (let i=0; extra < 0 && i < alive.length-1; i++, extra++){ // хотя бы один бот остаётся
+    const b = alive[i];
+    b.dead = 1; b.parts.forEach(m => m.geometry.dispose()); scene.remove(b.root);
+    bots.splice(bots.indexOf(b), 1);
+  }
+}
+
+// боты подбирают и меняют оружие: два ствола и одно холодное
+const RANK = {mini:1, pistol:1, knife:1, axe:2, shotgun:3, rifle:4, sniper:4, mk14:5};
+const SCORE = { // насколько оружие подходит на дистанции d
+  mini:d => 3, pistol:d => 4,
+  shotgun:d => d < 8 ? 10 : d < 14 ? 3 : 1,
+  rifle:d => d < 8 ? 7 : d < 20 ? 9 : 6,
+  mk14:d => d < 8 ? 5 : d < 18 ? 8 : 9,
+  sniper:d => d < 10 ? 2 : d < 18 ? 6 : 10
+};
+function wants(b, type){
+  if (type === 'med') return false;
+  if (GUNS[type].melee) return !b.blade || RANK[type] > RANK[b.blade];
+  return !b.guns.includes(type) && (b.guns.length < 2 || RANK[type] > Math.min(...b.guns.map(k => RANK[k])));
+}
+function grab(b, item){
+  const type = item.type, pos = b.root.position;
+  let old = null;
+  take(item);
+  if (GUNS[type].melee){ old = b.blade; b.blade = type; }
+  else {
+    b.guns.push(type);
+    if (b.guns.length > 2){ // лишний, самый слабый ствол выбрасывает
+      old = [...b.guns].sort((a,c) => RANK[a] - RANK[c])[0];
+      b.guns.splice(b.guns.indexOf(old), 1);
+    }
+  }
+  if (old){ drop(old, pos); if (b.gun === old) b.gun = null; }
+  b.swap = 0;
+}
+function lootBot(b, dt, fighting){
+  const pos = b.root.position, flat = l => Math.hypot(l.m.position.x-pos.x, l.m.position.z-pos.z);
+  b.hunt = Math.max(0, (b.hunt ?? 0) - dt);
+  if (b.want && !loot.includes(b.want)) b.want = null;
+  if ((b.scan = (b.scan ?? 0) - dt) <= 0){
+    b.scan = .5;
+    const range = !b.guns.length ? Infinity : fighting || b.hunt > 0 ? 2 : 14;
+    const best = loot.filter(l => !b.skip.has(l) && wants(b, l.type) && flat(l) < range).sort((a,c) => flat(a) - flat(c))[0] ?? null;
+    if (best !== b.want){ b.want = best; b.wantTime = 0; }
+  }
+  const item = b.want;
+  if (!item) return;
+  if (flat(item) < 1.3){ grab(b, item); b.want = null; return; }
+  if (fighting || (b.hunt > 0 && b.guns.length)) return;
+  b.goal.set(item.m.position.x, 0, item.m.position.z);
+  if ((b.wantTime += dt) > 8){ b.skip.add(item); b.want = null; } // не может дойти: забывает
+}
+function chooseWeapon(b, d, dt){
+  b.swap = (b.swap ?? 0) - dt;
+  if (b.gun && b.swap > 0) return;
+  const best = b.blade && (d < 3 || !b.guns.length) ? b.blade : [...b.guns].sort((a,c) => SCORE[c](d) - SCORE[a](d))[0];
+  if (!best || best === b.gun) return;
+  const had = b.gun;
+  arm(b, best); b.swap = 1.5;
+  if (had) b.cd = Math.max(b.cd, DRAW[best] ?? .4); // пока достаёт, не стреляет
+}
 const sight = new THREE.Raycaster();
 function visible(a,b){
   const d = b.clone().sub(a), len = d.length();
@@ -929,8 +1040,13 @@ function hurtBot(bot, dmg, mine){
     bot.vel = V(away.x, 2.8, away.z);
   }
   burst(bot.root.position.clone().add(V(0,1.3,0)));
-  if (bot.gun) drop(bot.gun, bot.root.position);
+  dropArsenal(bot);
   if (mine && Math.random() < .3) drop('med', bot.root.position.clone().add(V(.8,0,0)));
+}
+
+function dropArsenal(bot){
+  [...(bot.guns ?? []), bot.blade].filter(Boolean).forEach((type,i) => drop(type, bot.root.position.clone().add(V(i*.6,0,0))));
+  bot.guns = []; bot.blade = bot.gun = null;
 }
 
 // игрок
@@ -941,7 +1057,7 @@ const head = () => camera.getWorldPosition(V());
 
 function equip(type){
   if (weapon3d) weapon3d.removeFromParent();
-  weapon3d = gunModel(type); drawT = 1; ads = false;
+  weapon3d = gunModel(type); paintGun(weapon3d); drawT = 1; ads = false;
   if (me) me.cd = Math.max(me.cd, DRAW[type] ?? .25); // задержка: пока достаёте оружие, стрелять нельзя
   if (renderer.xr.isPresenting){
     const h = hands.find(c => c.userData.source?.handedness === 'right') ?? hands[0];
@@ -962,7 +1078,7 @@ function setSlot(n){
   me.slot = n; me.gun = type; me.ammo = st.ammo; me.reserve = st.reserve; me.reload = 0; me.cd = .25;
   equip(type); beep(700,.06);
 }
-function nextSlot(){
+function nextSlot(){ if (off('next')) return;
   let n = (me.slot+1) % 4;
   if (n === 3 && !me.main) n = 0;
   setSlot(n);
@@ -974,22 +1090,39 @@ function toMain(){
 }
 // отрубленные детали: как у игрушки-конструктора, без крови
 let limbs = [], held = null;
-function chop(bot, point){
-  const free = [...bot.arms, ...bot.legs].filter(l => l.visible);
-  if (!free.length) return;
-  const low = point.y < .9 ? free.filter(l => bot.legs.includes(l)) : [];
-  const list = low.length ? low : free, l = list[Math.random()*list.length|0];
+function bodyParts(bot){
+  const all = [[bot.head.parent,'голова',0], [bot.body.children.find(o => o.isMesh),'туловище',1.2]];
+  bot.arms.forEach(a => all.push([a,'рука',-.17], [a.children.find(o => o.isGroup),'предплечье',-.2]));
+  bot.legs.forEach((l,i) => all.push([l,'нога',-.2], [bot.knees[i],'голень',-.25]));
   bot.root.updateMatrixWorld(true);
-  const copy = l.clone(), m = new THREE.Group();
-  l.getWorldPosition(m.position); m.position.y -= .4;
-  l.getWorldQuaternion(m.quaternion); copy.position.set(0,.4,0); copy.quaternion.identity(); m.add(copy);
+  return all.filter(([o]) => o && o.visible && o.parent.visible).map(([o,name,y]) => ({o, name, pos:o.localToWorld(V(0,y,0))}));
+}
+function detach(bot, part){
+  const l = part.o, m = new THREE.Group(), copy = l.clone();
+  m.position.copy(part.pos); l.getWorldQuaternion(m.quaternion);
+  copy.scale.copy(bot.root.scale); copy.quaternion.identity();
+  copy.position.copy(l.getWorldPosition(V()).sub(part.pos)).applyQuaternion(m.quaternion.clone().invert()); m.add(copy);
   l.visible = false;
   l.traverse(o => { const i = bot.parts.indexOf(o); if (i >= 0) bot.parts.splice(i,1); });
-  if (l === bot.arms[1]){ bot.noArm = true; if (bot.gun){ drop(bot.gun, bot.root.position); bot.gun = null; } }
-  scene.add(m); limbs.push({m, v:V(rnd(-1.5,1.5),3,rnd(-1.5,1.5)), fly:true});
-  burst(point); beep(500,.1);
+  if (l === bot.arms[1] || l.parent === bot.arms[1]){ bot.noArm = true; if (bot.model) bot.arms[1].remove(bot.model); dropArsenal(bot); }
+  scene.add(m);
+  return {m, name:part.name, v:V(rnd(-1.5,1.5),3,rnd(-1.5,1.5)), fly:true};
 }
-function useLimb(){
+// отрывает часть: без головы соперник гибнет, без туловища ещё и рассыпается
+function tear(bot, part){
+  const piece = detach(bot, part);
+  if (part.name === 'туловище') for (const p of bodyParts(bot)) if (['голова','рука','нога'].includes(p.name)) limbs.push(detach(bot, p));
+  if ((part.name === 'голова' || part.name === 'туловище') && !bot.dead) hurtBot(bot, 999, true);
+  return piece;
+}
+function chop(bot, point, aimed){
+  const eye = head(), look = camera.getWorldDirection(V());
+  const far = x => aimed ? x.pos.clone().sub(eye).angleTo(look) : x.pos.distanceTo(point);
+  const list = bodyParts(bot).sort((a,b) => far(a) - far(b));
+  if (!list.length) return;
+  limbs.push(tear(bot, list[0])); burst(point); beep(500,.1);
+}
+function useLimb(){ if (off('limb')) return;
   if (paused() || inRoom() || dying > 0 || over) return;
   if (held){ // бросок
     const dir = V(0,0,-1).transformDirection(camera.matrixWorld);
@@ -999,9 +1132,15 @@ function useLimb(){
   }
   const p = head(), near = l => Math.hypot(l.m.position.x-p.x, l.m.position.z-p.z);
   const best = limbs.filter(l => near(l) < 2.5).sort((a,b) => near(a)-near(b))[0];
-  if (!best) return toast('Рядом нет деталей');
-  limbs.splice(limbs.indexOf(best),1); held = best;
-  camera.add(best.m); best.m.position.set(-.3,-.3,-.7); best.m.rotation.set(-1,0,.5); best.m.scale.setScalar(.6);
+  if (best){ limbs.splice(limbs.indexOf(best),1); held = best; }
+  else { // снимаем ту часть, на которую смотрим
+    const look = camera.getWorldDirection(V()), angle = x => x.part.pos.clone().sub(p).angleTo(look);
+    const t = bots.flatMap(bot => bodyParts(bot).map(part => ({bot, part}))).filter(x => x.part.pos.distanceTo(p) < 2.5).sort((a,b) => angle(a)-angle(b))[0];
+    if (!t) return toast('Подойдите ближе к сопернику или детали');
+    held = tear(t.bot, t.part);
+  }
+  toast('Взято: ' + held.name);
+  camera.add(held.m); held.m.position.set(-.3,-.3,-.7); held.m.rotation.set(-1,0,.5); held.m.scale.setScalar(.6);
 }
 addEventListener('keydown', ev => { if (ev.target.tagName === 'INPUT' || ev.repeat || waiting) return; const k = alias(ev.code); if (k === 'KeyF') useLimb(); if (k === 'KeyV') spin(); });
 function updateLimbs(dt){
@@ -1023,7 +1162,7 @@ function clearLimbs(){
 }
 
 let spinT = 0, spinAt = 0, spinHit = 0, spinA = 0, spinAxe = null;
-function spin(){
+function spin(){ if (off('spin')) return;
   if (paused() || inRoom() || dying > 0 || over || spinT > 0) return;
   if (me.gun !== 'axe') return toast('Нужен топор');
   const wait = spinAt - performance.now();
@@ -1043,18 +1182,18 @@ function updateSpin(dt){
   for (const b of bots){
     const q = b.root.position;
     if (b.dead || Math.hypot(q.x-p.x, q.z-p.z) > 2.4 || !visible(p, V(q.x,1.3,q.z))) continue;
-    b.clean = true; chop(b, V(q.x,1.2,q.z)); hurtBot(b, 45, true); hitMarker();
+    b.clean = true; chop(b, V(q.x,rnd(.2,1.8),q.z)); hurtBot(b, 45, true); hitMarker();
   }
 }
 
 function melee(point){
   if (me.cd > 0 || dying || over) return;
   const g = GUNS[me.gun];
-  const bot = bots.find(b => !b.dead && Math.hypot(b.root.position.x-point.x, b.root.position.z-point.z) < .55 && point.y > .2 && point.y < 2.1 && visible(head(),V(b.root.position.x,1.3,b.root.position.z)));
+  const bot = bots.find(b => !b.dead && Math.hypot(b.root.position.x-point.x, b.root.position.z-point.z) < .55*b.root.scale.y && point.y > .2 && point.y < 2.1*b.root.scale.y && visible(head(),V(b.root.position.x,1.3*b.root.scale.y,b.root.position.z)));
   if (!bot) return;
   const blade = me.gun === 'knife' || me.gun === 'axe';
   me.cd = g.rate; impact(point, blade ? 0xffdd55 : 0xaa2222);
-  if (blade){ bot.clean = true; chop(bot, point); } puff(.14,.5,'lowpass',900,{end:200}); thump(120,50,.1,.4); buzz(1,90);
+  if (blade){ bot.clean = true; chop(bot, point, !renderer.xr.isPresenting); } puff(.14,.5,'lowpass',900,{end:200}); thump(120,50,.1,.4); buzz(1,90);
   hurtBot(bot, g.dmg, true);
 }
 function swings(dt){ // удар взмахом руки
@@ -1066,7 +1205,7 @@ function swings(dt){ // удар взмахом руки
       melee(c.localToWorld(V(0,0,me.gun === 'axe' ? -.45 : me.gun === 'knife' ? -.3 : -.08)));
   }
 }
-function pickup(){
+function pickup(){ if (off('take')) return;
   if (inRoom()) return;
   if (menu.visible) return;
   if (dying > 0) return;
@@ -1091,7 +1230,7 @@ function pickup(){
   me.main = me.gun;
   beep(900,.12);
 }
-function reload(){
+function reload(){ if (off('reload')) return;
   if (dying > 0 || GUNS[me.gun]?.melee || !me.gun || me.reload > 0 || me.ammo === GUNS[me.gun].mag || !me.reserve) return;
   me.reload = GUNS[me.gun].time; click(1400); buzz(.3,60);
   const gun = me.gun, m = me;
@@ -1100,7 +1239,7 @@ function reload(){
   }, at*GUNS[gun].time*1000);
 }
 const ray = new THREE.Raycaster();
-function fire(){
+function fire(){ if (off('fire')) return;
   if (inRoom()) return;
   if (dying > 0) return;
   if (over){ if (performance.now() - over > 2500){ chooseMap(i => startOffline(i)); } return; }
@@ -1166,7 +1305,7 @@ vignette.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:1;b
 
 // гранаты
 let nades = [], nadeAt = 0;
-function throwNade(){
+function throwNade(){ if (off('nade')) return;
   if (paused() || inRoom() || dying > 0 || over) return;
   const wait = nadeAt - performance.now();
   if (wait > 0){ toast('Граната через ' + Math.ceil(wait/1000) + ' с'); return; }
@@ -1261,9 +1400,8 @@ function reset(){
   removeCorpse(); dying = 0; safe = 0; fade.material.opacity = 0;
   rig.position.set(0,0,20); rig.rotation.set(0,0,0);
   equip(me.gun);
-  const colors = [0xc0392b,0x8e44ad,0xd35400,0x2980b9,0x16a085,0x7f8c8d,0xf1c40f,0xe84393,0x34495e];
-  bots = Array.from({length:Math.min(cfg.bots+level,20)}, (_,i) => makeBot(colors[i%colors.length]));
-  for (const b of bots) if (b.root.position.distanceTo(rig.position) < 20) b.root.position.z -= 30;
+  botDiff = cfg.diff;
+  bots = Array.from({length:botCount(cfg.diff)}, (_,i) => spawnBot(i));
   const types = Object.keys(GUNS);
   drop('pistol', V(0,0,17)); drop('rifle', V(2,0,17)); drop('mk14', V(-2,0,17));
   for (let i=0;i<30;i++) drop(types[i%3], freeSpot(1));
@@ -1290,7 +1428,7 @@ function die(){
 }
 function showBody(){
   const p = head(), f = camera.getWorldDirection(V()); f.y = 0; f.normalize();
-  corpse = makeBot(0x22d3ee);
+  corpse = makeBot(0x22d3ee, charSkin(cfg.char)[1]);
   corpse.root.position.set(p.x,0,p.z);
   corpse.root.rotation.y = Math.atan2(-f.x,-f.z);
   corpse.dead = .001;
@@ -1329,7 +1467,7 @@ function cutscene(dt){
 // руки
 function makeHand(side){ // 1 правая, -1 левая
   const hand = new THREE.Group(), palm = new THREE.Group(), fingers = [];
-  const skin = 0xd9a07a;
+  const [,suit,,skin] = charSkin(cfg.char);
   const seg = (r,len,color,parent) => {
     const m = new THREE.Mesh(new THREE.CapsuleGeometry(r,len,3,8), mat(color));
     m.rotation.x = Math.PI/2; m.position.z = -len/2; parent.add(m); return m;
@@ -1337,7 +1475,7 @@ function makeHand(side){ // 1 правая, -1 левая
   hand.add(palm);
   const flesh = seg(.028,.035,skin,palm); flesh.position.set(side*.028,0,.015); flesh.scale.set(.65,1,1.45);
   const wrist = seg(.028,.05,skin,palm); wrist.position.set(side*.032,-.012,.07); wrist.rotation.x -= .25;
-  const sleeve = seg(.04,.17,0x4b5a32,palm); sleeve.position.set(side*.036,-.047,.19); sleeve.rotation.x -= .3;
+  const sleeve = seg(.04,.17,suit,palm); sleeve.position.set(side*.036,-.047,.19); sleeve.rotation.x -= .3;
   bake(palm);
   const finger = (x,y,z,r,len) => {
     const a = new THREE.Group(), b = new THREE.Group();
@@ -1411,13 +1549,56 @@ const mx2 = mcv.getContext('2d');
 const mtex = new THREE.CanvasTexture(mcv); mtex.colorSpace = THREE.SRGBColorSpace;
 const menu = new THREE.Mesh(new THREE.PlaneGeometry(.8,1), new THREE.MeshBasicMaterial({map:mtex, depthTest:false, toneMapped:false, fog:false, transparent:true}));
 menu.renderOrder = 6; menu.visible = false; scene.add(menu);
+var fpage = false;
+function off(k){ return !!cfg.off?.[k]; }
+function setOff(k, v){ cfg.off = {...cfg.off, [k]:v}; save(); }
+const FEAT = [['fire','Огонь'],['jump','Прыжок'],['crouch','Присесть'],['reload','Заряд'],['take','Взять'],['next','Оружие'],['nade','Граната'],['limb','Деталь'],['spin','Вихрь'],['walk','Ходьба'],['turn','Поворот ВР'],['mic','Микрофон'],['voice','Голос друзей']];
+const SAY = ['Привет!','Помогите!','Идём!'];
+const featOn = k => k === 'voice' ? lobby?.voice !== false : !off(k);
+function flipFeat(k){
+  if (k === 'mic') return setMic(off('mic'));
+  if (k === 'voice') return lobby?.buttons[0].userData.flip();
+  setOff(k, !off(k));
+}
+const cell = hit => Math.floor((1-hit.uv.y)*10) + (fpage && hit.uv.x > .5 ? 10 : 0);
+async function setMic(on){
+  setOff('mic', !on);
+  if (!lobby) return;
+  if (on && !lobby.mic) try {
+    lobby.stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true}}); lobby.mic = true;
+    for (const list of Object.values(lobby.peer.connections)) for (const c of list)
+      c.peerConnection?.getSenders().forEach(x => x.track?.kind === 'audio' && x.replaceTrack(lobby.stream.getAudioTracks()[0]));
+  } catch { toast('Разрешите микрофон в настройках браузера'); }
+  const t = lobby.stream?.getAudioTracks()[0];
+  if (t) t.enabled = on && lobby.voice;
+  if (lobby.micBtn) lobby.micBtn.textContent = on && lobby.mic ? 'Микрофон включён' : 'Микрофон выключен';
+}
+function drawFeat(){
+  const put = (t,i,color) => { const x = i > 9 ? 260 : 8, y = (i%10)*64+3;
+    mx2.fillStyle = i === hover ? '#2563eb' : color; mx2.beginPath(); mx2.roundRect(x,y,244,58,8); mx2.fill();
+    mx2.fillStyle = '#fff'; mx2.font = 'bold 22px sans-serif'; mx2.textAlign = 'center'; mx2.textBaseline = 'middle'; mx2.fillText(t,x+122,y+30); };
+  mx2.clearRect(0,0,512,640); mx2.fillStyle = 'rgba(8,14,28,.95)'; mx2.fillRect(0,0,512,640);
+  put('← Магазин',0,'#263248'); put('Закрыть',10,'#263248');
+  const cells = [1,2,3,4,5,6,7,8,9,11,12,13,14];
+  FEAT.forEach(([k,n],j) => put(n+(featOn(k) ? ': вкл' : ': выкл'), cells[j], featOn(k) ? '#15703f' : '#7f1d1d'));
+  SAY.forEach((t,j) => put('💬 '+t, 15+j, '#263248'));
+  mtex.needsUpdate = true;
+}
+function chooseFeat(i){
+  if (i === 0) fpage = false;
+  else if (i === 10) return toggleMenu();
+  else if (i >= 15 && i <= 17){ const text = SAY[i-15]; if (lobby){ say(lobby.name,text); send({t:'chat', name:lobby.name, text}); } }
+  else { const f = FEAT[[1,2,3,4,5,6,7,8,9,11,12,13,14].indexOf(i)]; if (f) flipFeat(f[0]); }
+  drawMenu();
+}
 function drawMenu(){
+  if (fpage) return drawFeat();
   const box2 = (x,y,w,h,color,r=8) => { mx2.fillStyle = color; mx2.beginPath(); mx2.roundRect(x,y,w,h,r); mx2.fill(); };
   const text = (t,x,y,color,size=24,align='left') => { mx2.fillStyle = color; mx2.font = `bold ${size}px sans-serif`; mx2.textAlign = align; mx2.textBaseline = 'middle'; mx2.fillText(t,x,y); };
   const num = i => !renderer.xr.isPresenting ? i+'. ' : '';
   mx2.clearRect(0,0,512,640);
   box2(0,0,512,640,'rgba(8,14,28,.95)',18);
-  text('АРСЕНАЛ',20,32,'#fff',32); box2(350,12,146,40,'#ffb21f'); text('$'+money,423,33,'#07142b',26,'center');
+  text('⚙ ФУНКЦИИ',20,32,'#8fb4ff',28); box2(350,12,146,40,'#ffb21f'); text('$'+money,423,33,'#07142b',26,'center');
   ITEMS.forEach((k,n) => {
     const i = n+1, y = i*64, g = GUNS[k], poor = money < PRICE[k];
     box2(8,y+3,496,58, i === hover ? '#2563eb' : '#17233d');
@@ -1443,12 +1624,14 @@ function drawMenu(){
 function toggleMenu(){
   if (inRoom()) return;
   if (dying || over){ menu.visible = false; return; }
-  menu.visible = !menu.visible; mouse = false; hover = -1; menu.scale.setScalar(.6);
+  fpage = false; menu.visible = !menu.visible; mouse = false; hover = -1; menu.scale.setScalar(.6);
   if (!menu.visible) return;
   const p = head(), f = camera.getWorldDirection(V()); f.y = 0; f.normalize();
   menu.position.copy(p).addScaledVector(f, 1.2); menu.lookAt(p); drawMenu();
 }
 function choose(i){
+  if (fpage) return chooseFeat(i);
+  if (i === 0){ fpage = true; hover = -1; return drawMenu(); }
   if (i >= 1 && i <= 6){
     const k = ITEMS[i-1], g = GUNS[k];
     if (money < PRICE[k] || (k === 'med' && me.hp >= 100)){ beep(100,.2); return; }
@@ -1472,7 +1655,7 @@ function pointMenu(){
   const from = c.getWorldPosition(V()), dir = V(0,0,-1).transformDirection(c.matrixWorld);
   ray.set(from, dir);
   const hit = ray.intersectObject(menu)[0];
-  const row = hit ? Math.floor((1-hit.uv.y)*10) : -1;
+  const row = hit ? cell(hit) : -1;
   if (row !== hover){ hover = row; drawMenu(); }
   const end = hit ? hit.point : from.clone().addScaledVector(dir,2);
   const a = laser.geometry.attributes.position;
@@ -1524,7 +1707,7 @@ addEventListener('resize', () => {
   if (!renderer.xr.isPresenting) quality();
 });
 
-function jump(){ if (!jumpY && !dying && !menu.visible) jumpV = 3.6; }
+function jump(){ if (off('jump')) return; if (!jumpY && !dying && !menu.visible) jumpV = 3.6; }
 let crouch = false, crouchHeld = false, turned = false, swapped = false, stride = 0;
 const VRB = {none:'Нет',rA:'A',rB:'B',rUp:'Правый стик вверх',rDown:'Правый стик вниз',rStick:'Нажать правый стик',lY:'Y',lStick:'Нажать левый стик'};
 const VRA = {reload:['Перезарядка','rA'],menu:['Магазин','rB'],jump:['Прыжок','rUp'],next:['Смена оружия','rDown'],crouch:['Присесть','lStick'],spin:['Вихрь','lY'],limb:['Деталь','rStick'],nade:['Граната','none'],take:['Взять','none']};
@@ -1550,7 +1733,7 @@ function controls(dt){
       if (xb && !c.userData.xb) toggleMenu();
       c.userData.xb = xb;
     } else {
-      if (cfg.vrsmooth){ // плавный поворот: чем сильнее наклон стика, тем быстрее
+      if (off('turn')){} else if (cfg.vrsmooth){ // плавный поворот: чем сильнее наклон стика, тем быстрее
         if (s.handedness !== cfg.moveHand){
           const now = performance.now(), dt = Math.min(.05, (now - (c.userData.turnAt ?? now))/1000); c.userData.turnAt = now;
           if (Math.abs(x) > .15){
@@ -1567,7 +1750,8 @@ function controls(dt){
     }
   }
   mx += joy.x; mz += joy.y;
-  if (!menu.visible && (mx || mz)){
+  if (off('crouch')) crouch = false;
+  if (!off('walk') && !menu.visible && (mx || mz)){
     const f = camera.getWorldDirection(V()); f.y = 0; f.normalize();
     const d = V(-f.z,0,f.x).multiplyScalar(mx).addScaledVector(f,-mz);
     if (d.length() > 1) d.normalize();
@@ -1592,7 +1776,7 @@ function updateBot(b, dt, p){
     b.body.position.y = Math.min(b.dead*.5, .18);
     return;
   }
-  const eye = V(pos.x,1.6,pos.z);
+  const size = b.root.scale.y, eye = V(pos.x,1.6*size,pos.z);
   const hidden = dying > 0 || safe > 0; // мёртвого и только что ожившего игрока не трогаем
   let prev;
   if ((b.look = (b.look ?? Math.random()*.25) - dt) <= 0){
@@ -1600,7 +1784,7 @@ function updateBot(b, dt, p){
     let best = 28;
     if (b.gun) for (const o of [null, ...bots]){
       if (o ? o === b || o.dead : hidden) continue;
-      const at = o ? V(o.root.position.x,1.3,o.root.position.z) : p;
+      const at = o ? V(o.root.position.x,1.3*o.root.scale.y,o.root.position.z) : p;
       const d = eye.distanceTo(at);
       if (d < best && notices(b, at, d, !o) && visible(eye,at)){ best = d; b.enemy = o ?? 'player'; }
     }
@@ -1608,28 +1792,24 @@ function updateBot(b, dt, p){
   if (b.look === .25){
 if (b.enemy && !prev) b.cd = Math.max(b.cd, [1.3,.8,.4][cfg.diff]); // не стреляет мгновенно
 if (b.enemy === 'player') (b.seen ??= V(0,0,0)).set(p.x,0,p.z);
-else if (prev === 'player' && b.seen) b.goal.copy(b.seen); // идёт туда, где видел в последний раз
+else if (prev === 'player' && b.seen){ b.goal.copy(b.seen); b.hunt = 4; } // идёт туда, где видел в последний раз
 }
-if (b.heard && !b.enemy && (b.wait -= dt) <= 0){ b.goal.copy(b.heard); b.heard = null; }
+if (b.heard && !b.enemy && (b.wait -= dt) <= 0){ b.goal.copy(b.heard); b.heard = null; b.hunt = 4; }
 let target = null, dist = 28;
   const en = b.enemy;
   if (en === 'player' && !hidden) target = {p, player:true};
-  else if (en && en !== 'player' && !en.dead) target = {p:V(en.root.position.x,1.3,en.root.position.z), bot:en};
+  else if (en && en !== 'player' && !en.dead) target = {p:V(en.root.position.x,1.3*en.root.scale.y,en.root.position.z), bot:en};
   if (target) dist = eye.distanceTo(target.p);
   const outside = Math.hypot(pos.x,pos.z) > radius-3;
   if (outside) b.goal.set(0,0,0);
-  else if (!b.gun && !b.noArm){
-    const gun = loot.filter(l => l.type !== 'med' && !GUNS[l.type].melee).sort((a,c) => a.m.position.distanceTo(pos) - c.m.position.distanceTo(pos))[0];
-    if (gun){
-      b.goal.set(gun.m.position.x,0,gun.m.position.z);
-      if (Math.hypot(pos.x-b.goal.x, pos.z-b.goal.z) < 1.3){ arm(b,gun.type); take(gun); }
-    }
-  }
+  else if (!b.noArm) lootBot(b, dt, !!target);
+  chooseWeapon(b, target ? dist : 15, dt);
+  const melee = !!GUNS[b.gun]?.melee;
   const aiming = target && !outside;
   const to = aiming ? target.p : b.goal;
   b.root.rotation.y = Math.atan2(pos.x-to.x, pos.z-to.z); // лицом по -Z
   let walking = false;
-  if (aiming && dist <= 14){ // в бою не стоит: ходит вбок, вблизи отступает
+  if (aiming && !melee && dist <= 14){ // в бою не стоит: ходит вбок, вблизи отступает
     if ((b.turn = (b.turn ?? 0) - dt) <= 0){ b.turn = rnd(.6,1.6); b.side = Math.random() < .5 ? -1 : 1; }
     const d = V(to.x-pos.x,0,to.z-pos.z).normalize();
     const back = dist < 6 ? -1 : 0, step = [1.2,2,2.8][cfg.diff]*dt;
@@ -1637,7 +1817,7 @@ let target = null, dist = 28;
     move(pos, (-d.z*b.side + d.x*back)*step, (d.x*b.side + d.z*back)*step); walking = true;
     if (Math.hypot(pos.x-ox,pos.z-oz) < step*.5) b.side *= -1; // упёрся: в другую сторону
   }
-  if (!aiming || dist > 14){
+  if (!aiming || dist > (melee ? 1.5 : 14)){
     const d = V(to.x-pos.x,0,to.z-pos.z);
     if (d.length() < 1) b.goal.copy(freeSpot(1, Math.max(5, radius*.6)));
     else {
@@ -1655,13 +1835,21 @@ let target = null, dist = 28;
   const swing = walking ? Math.sin(b.step)*.7 : 0;
   b.legs[0].rotation.x = swing; b.legs[1].rotation.x = -swing;
   b.arms[0].rotation.x = -swing;
-  b.arms[1].rotation.x = aiming ? Math.PI/2 : swing;
+  b.strike = Math.max(0, (b.strike ?? 0) - dt);
+  b.arms[1].rotation.x = melee ? (b.strike > 0 ? .4 + b.strike*7 : aiming ? .9 : swing) : aiming ? Math.PI/2 : swing;
   b.cd -= dt;
   b.body.position.y = walking ? Math.abs(Math.sin(b.step))*.05 : Math.sin(clock.elapsedTime*2+b.step)*.008; // шаг и дыхание
-  if (aiming && b.cd <= 0){
+  if (aiming && melee && b.cd <= 0 && Math.hypot(target.p.x-pos.x, target.p.z-pos.z) < 1.8){ // удар ножом или топором
+    const g = GUNS[b.gun];
+    b.cd = g.rate + rnd(.3,.8)*[1.8,1,.45][cfg.diff]; b.strike = .3;
+    if (eye.distanceTo(p) < 12) puff(.14,.4,'lowpass',900,{end:200});
+    if (target.player){ me.hp -= g.dmg*[.25,.5,.9][cfg.diff]; thump(130,45,.18,.6); }
+    else hurtBot(target.bot, g.dmg);
+  }
+  if (aiming && !melee && b.cd <= 0){
     const g = GUNS[b.gun];
     b.cd = g.rate + rnd(.5,1.4)*[1.8,1,.45][cfg.diff]; // сложность: как часто стреляют
-    const from = V(.38,1.45,-.8).applyQuaternion(b.root.quaternion).add(pos);
+    const from = V(.38,1.45,-.8).multiplyScalar(size).applyQuaternion(b.root.quaternion).add(pos);
     const hit = Math.random() < Math.max(.1, .55 - dist*.015)*(target.player ? [.6,1,1.4][cfg.diff] : 1); // и как метко
     const end = target.p.clone().add(hit ? V(0,-.3,0) : V(rnd(-1.5,1.5),rnd(-.8,.8),rnd(-1.5,1.5)));
     tracer(from, end);
@@ -1696,7 +1884,7 @@ const SET = {
 };
 function apply(){
   camera.fov = cfg.fov; camera.updateProjectionMatrix(); hud.visible = !!cfg.hud;
-  setGfx(cfg.gfx); btn.hidden = true;
+  syncBots(); setGfx(cfg.gfx); btn.hidden = true;
   const a = $('aim').style; a.setProperty('--c', cfg.cross); a.width = a.height = cfg.csize+'px';
   document.body.classList.toggle('novr', mode() !== 'vr');
   buildTouch();
@@ -1704,10 +1892,13 @@ function apply(){
 const el = (tag, text, parent, click) => { const e = document.createElement(tag); e.textContent = text; if (click) e.onclick = click; parent.append(e); return e; };
 function show(page='main', note=''){
   open = true; waiting = null; ui.hidden = false; release(); document.exitPointerLock?.();
-  ui.innerHTML = ''; el('h1', page === 'main' ? 'Last Squad' : 'Настройки', ui);
+  ui.innerHTML = '';
+  const nav = el('nav','',ui);
+  for (const [id,t] of [['main','Главная'],['inv','Инвентарь'],['set','Настройки']]) el('button',t,nav,() => show(id)).className = page === id ? 'on' : '';
+  el('button', started ? 'ПРОДОЛЖИТЬ' : 'ИГРАТЬ', nav, started ? play : () => chooseMap(i => startOffline(i))).className = 'go';
+  el('h1', {main:'Last Squad', inv:'Инвентарь', join:'Лобби'}[page] ?? 'Настройки', ui);
   const box = el('div','',ui); box.className = page;
   if (page === 'join'){
-    ui.firstChild.textContent = 'Лобби';
     const field = (label, value) => { const i = el('input','',el('label',label,box)); i.value = value; i.maxLength = 16; return i; };
     let saved = ''; try { saved = localStorage.getItem('br-name') ?? ''; } catch {}
     const name = {value:myNick}, code = field('Код друга', '');
@@ -1728,7 +1919,7 @@ el('p', statsText(), box);
     if (!lobby){
   const row = el('div','Сложность ботов: ',box);
   ['Легко','Нормально','Тяжело'].forEach((name, i) => {
-    const b = el('button', (cfg.diff === i ? '✓ ' : '') + name, row, () => { cfg.diff = i; save(); show(); });
+    const b = el('button', (cfg.diff === i ? '✓ ' : '') + name, row, () => { cfg.diff = i; save(); syncBots(); show(); });
     if (cfg.diff === i) b.style.outline = '3px solid #fff';
   });
 }
@@ -1738,7 +1929,30 @@ el('button','Настройки',box,() => show('set'));
     el('p',note,box);
     return;
   }
-  el('button','Назад',box,() => show());
+  if (page === 'inv'){
+    const [,suit,pants,skin] = charSkin(cfg.char), hex = c => '#'+c.toString(16).padStart(6,'0');
+    const fig = el('div','',box); fig.id = 'fig';
+    fig.style.cssText = `--s:${hex(suit)};--p:${hex(pants)};--k:${hex(skin)}`;
+    fig.innerHTML = '<i></i><i></i><i></i><i></i><i></i><i></i>';
+    for (const [title,key,list] of [['Персонаж','char',CHARS],['Оружие','wskin',WSKINS]]){
+      el('h2',title,box);
+      const grid = el('div','',box); grid.className = 'cards';
+      list.forEach(([name,color],i) => {
+        const b = el('button', (cfg[key] === i ? '✓ ' : '')+name, grid, () => { cfg[key] = i; save(); applySkin(); show('inv'); });
+        b.style.borderBottom = '6px solid '+hex(color || 0x777777);
+        if (cfg[key] === i) b.style.background = '#ffffff30';
+      });
+    }
+    return;
+  }
+  el('h2','Функции',box);
+  const grid = el('div','',box); grid.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:8px;max-width:520px';
+  for (const [k,n] of FEAT){
+    if (k === 'voice' && !lobby) continue;
+    const b = el('button','',grid, async () => { await flipFeat(k); paint(); });
+    const paint = () => { const on = featOn(k); b.textContent = n+(on ? ': вкл' : ': выкл'); b.style.background = on ? '#15703f' : '#7f1d1d'; b.style.borderColor = on ? '#4ade80' : '#f87171'; b.style.borderRadius = '12px'; };
+    paint();
+  }
   for (const [title, rows] of Object.entries(SET)){
     el('h2',title,box);
     for (const [key,name,options] of rows){
@@ -1760,6 +1974,13 @@ el('button','Настройки',box,() => show('set'));
   el('h2','Кнопки на экране',box);
   el('button','Двигать и менять размер',box,() => { layout = true; ui.hidden = true; buildTouch(); });
   el('button','Сбросить настройки',box,() => { cfg = {...DEF, keys:{}}; save(); apply(); show('set'); });
+}
+function applySkin(){
+  if (me?.gun) equip(me.gun);
+  for (const c of hands) if (c.userData.hand){
+    const side = c.userData.hand.userData.side;
+    c.remove(c.userData.hand); c.userData.hand = makeHand(side); c.add(c.userData.hand);
+  }
 }
 function bind(e){ // назначение клавиши
   if (!waiting) return false;
@@ -1854,7 +2075,7 @@ touch.onpointerup = touch.onpointercancel = e => {
   if (menu.visible && Math.hypot(e.clientX-f.x0, e.clientY-f.y0) < 10){ // нажатие по магазину
     ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2-1, 1-e.clientY/innerHeight*2), camera);
     const hit = ray.intersectObject(menu)[0];
-    if (hit) choose(Math.floor((1-hit.uv.y)*10));
+    if (hit) choose(cell(hit));
   }
 };
 $('pause').onclick = () => { show(); buildTouch(); };
@@ -1938,8 +2159,8 @@ function afterRespawn(){
 }
 
 // тело: туловище, ноги и руки от плеч до кистей
-function bodyMesh(color){
-  const g = new THREE.Group(), shirt = mat(color), pants = mat(0x252b38);
+function bodyMesh(color, legs = 0x252b38){
+  const g = new THREE.Group(), shirt = mat(color), pants = mat(legs);
   const add = (geo,m) => { const o = new THREE.Mesh(geo,m); o.frustumCulled = false; g.add(o); return o; };
   const limb = (m,r) => { const o = add(boneGeo,m); o.userData.r = r; return o; };
   g.userData = {torso: add(new THREE.CapsuleGeometry(.17,.35,4,10),shirt),
@@ -2047,8 +2268,8 @@ function label(text, w=512, h=96){
   };
   draw([text]); return {t, draw};
 }
-function avatar(name, vr, id){
-  const root = new THREE.Group(), head = new THREE.Group(), body = bodyMesh(vr ? 0x2563eb : 0x4b5a32);
+function avatar(name, vr, id, sk){
+  const root = new THREE.Group(), head = new THREE.Group(), body = bodyMesh(charSkin(sk)[1], charSkin(sk)[2]);
   head.add(new THREE.Mesh(new THREE.SphereGeometry(.15,16,12), skinMat));
   const hairMat = mat(0x3a2718), cap_ = new THREE.Mesh(new THREE.SphereGeometry(.157,16,10,0,Math.PI*2,0,Math.PI*.42), hairMat);
   cap_.rotation.x = .25; head.add(cap_);
@@ -2062,7 +2283,7 @@ function avatar(name, vr, id){
   const gun = new THREE.Mesh(new THREE.BoxGeometry(.07,.11,.55), mat(0x15171a));
   head.children[0].userData.player = body.userData.torso.userData.player = id; body.userData.legs.forEach(l => l.userData.player = id);
   root.add(head, body, tag, gun); lobby.room.add(root, ...h);
-  return {name, vr, root, head, body, tag, gun, h};
+  return {name, vr, sk, root, head, body, tag, gun, h};
 }
 function drop_(id){
   const a = lobby.people.get(id);
@@ -2098,8 +2319,8 @@ if (lobby.host) send({...m, id}, from);
   if (m.t === 'chat') return say(name, String(m.text).slice(0,200));
   if (m.t !== 'pose' || !Array.isArray(m.p)) return;
   let a = lobby.people.get(id);
-  if (a && a.vr !== !!m.vr){ lobby.room.remove(a.root, ...a.h); a = null; }
-  if (!a){ if (!lobby.people.has(id)) say('', name+' в лобби'); joined(name); a = avatar(name, !!m.vr, id); lobby.people.set(id,a); }
+  if (a && (a.vr !== !!m.vr || a.sk !== m.sk)){ lobby.room.remove(a.root, ...a.h); a = null; }
+  if (!a){ if (!lobby.people.has(id)) say('', name+' в лобби'); joined(name); a = avatar(name, !!m.vr, id, m.sk); lobby.people.set(id,a); }
   const [x,y,z] = m.p.map(Number);
   a.down = !!m.down; a.root.visible = !a.down;
   a.gun.visible = !!lobby.match; a.gun.position.set(x - Math.sin(+m.ry || 0)*.35, y-.45, z - Math.cos(+m.ry || 0)*.35); a.gun.rotation.y = +m.ry || 0;
@@ -2124,8 +2345,103 @@ const hear = call => call.on('stream', st => {
   a.srcObject = st; a.muted = !lobby.voice; a.play().catch(() => addEventListener('pointerdown', () => a.play(), {once:true}));
 });
 const call = id => { if (id !== lobby.peer.id) hear(lobby.peer.call(id, lobby.stream)); };
+// связь между игроками: знакомство через Firebase, игра и голос напрямую (WebRTC)
+const ICE = {iceServers:[{urls:'stun:stun.rtc.yandex.net:3478'}, {urls:'stun:stun.l.google.com:19302'}]};
+class Emitter {
+  events = {};
+  on(n, f){ (this.events[n] ??= []).push(f); }
+  once(n, f){ this.on(n, f); }
+  emit(n, v){ (this.events[n] ?? []).forEach(f => f(v)); }
+}
+class Link extends Emitter {
+  open = false; ready = false; waiting = []; closed = false;
+  constructor(owner, peer, cid, kind){
+    super(); Object.assign(this, {owner, peer, cid, kind});
+    const pc = this.peerConnection = new RTCPeerConnection(ICE);
+    pc.onicecandidate = e => e.candidate && owner.post(peer, {type:'ice', cid, data:JSON.stringify(e.candidate)});
+    pc.ontrack = e => this.emit('stream', e.streams[0]);
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed'){ if (kind === 'data' && !this.open) owner.emit('error', {type:'p2p'}); this.close(); }
+    };
+  }
+  channel(dc){
+    this.dc = dc;
+    dc.onopen = () => { this.open = true; this.emit('open'); };
+    dc.onmessage = e => this.emit('data', JSON.parse(e.data));
+    dc.onclose = () => this.close();
+  }
+  send(m){ if (this.dc?.readyState === 'open') this.dc.send(JSON.stringify(m)); }
+  async describe(type){
+    const pc = this.peerConnection;
+    await pc.setLocalDescription(await (type === 'offer' ? pc.createOffer() : pc.createAnswer()));
+    await this.owner.post(this.peer, {type, cid:this.cid, kind:this.kind, data:JSON.stringify(pc.localDescription)});
+  }
+  async remote(sdp){
+    await this.peerConnection.setRemoteDescription(JSON.parse(sdp));
+    this.ready = true;
+    for (const c of this.waiting.splice(0)) await this.peerConnection.addIceCandidate(c);
+  }
+  async answer(stream){
+    await this.remote(this.offer);
+    stream?.getTracks().forEach(t => this.peerConnection.addTrack(t, stream));
+    await this.describe('answer');
+  }
+  close(){
+    if (this.closed) return;
+    this.closed = true; this.open = false; this.peerConnection.close(); this.emit('close');
+  }
+}
+class FirePeer extends Emitter {
+  links = new Map(); connections = {}; destroyed = false; disconnected = false;
+  constructor(id){ super(); this.id = id; this.start().catch(() => this.emit('error', {type:'rules'})); }
+  async start(){
+    this.uid = F.auth.currentUser.uid;
+    const owner = dbRef('rtc/owners/'+this.id), box = dbRef('rtc/box/'+this.id);
+    await F.set(owner, this.uid);
+    await F.onDisconnect(box).remove(); await F.onDisconnect(owner).remove();
+    this.stop = F.onChildAdded(box, v => { const m = v.val(); F.remove(v.ref); this.receive(m).catch(e => console.warn(e)); });
+    this.emit('open');
+  }
+  post(to, m){ return F.set(F.push(dbRef('rtc/box/'+to)), {...m, from:this.id}).catch(() => {}); }
+  make(peer, cid, kind){
+    const l = new Link(this, peer, cid, kind);
+    this.links.set(cid, l); (this.connections[peer] ??= []).push(l);
+    return l;
+  }
+  dial(peer, kind, setup){
+    const l = this.make(peer, Math.random().toString(36).slice(2), kind);
+    setup(l);
+    F.get(dbRef('rtc/owners/'+peer)).then(v => v.exists() ? l.describe('offer') : this.emit('error', {type:'peer-unavailable'}))
+      .catch(() => this.emit('error', {type:'rules'}));
+    return l;
+  }
+  connect(peer){ return this.dial(peer, 'data', l => l.channel(l.peerConnection.createDataChannel('game'))); }
+  call(peer, stream){ return this.dial(peer, 'media', l => stream.getTracks().forEach(t => l.peerConnection.addTrack(t, stream))); }
+  async receive(m){
+    let l = this.links.get(m.cid);
+    if (m.type === 'offer'){
+      l ??= this.make(m.from, m.cid, m.kind);
+      l.offer = m.data;
+      if (m.kind === 'media') return this.emit('call', l);
+      l.peerConnection.ondatachannel = e => l.channel(e.channel);
+      this.emit('connection', l);
+      return l.answer();
+    }
+    if (m.type === 'ice'){
+      l ??= this.make(m.from, m.cid, 'media');
+      const c = JSON.parse(m.data);
+      return l.ready ? l.peerConnection.addIceCandidate(c) : l.waiting.push(c);
+    }
+    if (l) return l.remote(m.data);
+  }
+  reconnect(){}
+  destroy(){
+    this.destroyed = true; this.stop?.(); this.links.forEach(l => l.close());
+    F.remove(dbRef('rtc/box/'+this.id)).then(() => F.remove(dbRef('rtc/owners/'+this.id))).catch(() => {});
+  }
+}
 async function enterLobby(name, code, host){
-  if (!window.Peer) return show('main','Не загрузился модуль связи. Проверьте интернет.');
+  try { await fb(); } catch { return show('main','Нет связи с Firebase. Проверьте интернет.'); }
   try { localStorage.setItem('br-name', name); } catch {}
   const room = new THREE.Group(), id = 'br-lobby-'+code;
   lobby = {teams:{}, want:wantTeam, code, name, host, room, conns:new Map(), people:new Map(), audio:{}, lines:[], sent:0, voice:true, text:true};
@@ -2147,10 +2463,7 @@ async function enterLobby(name, code, host){
   const post = () => { const text = input.value.trim(); if (!text) return; say(name,text); send({t:'chat', name, text}); input.value = ''; };
   input.onkeydown = e => { if (e.key === 'Enter'){ post(); input.blur(); } };
   const send_ = el('button','Отправить',chat,post);
-  const mic = el('button','Микрофон включён',chat,() => {
-    const t = lobby.stream?.getAudioTracks()[0];
-    if (t && lobby.mic){ t.enabled = !t.enabled; mic.textContent = t.enabled ? 'Микрофон включён' : 'Микрофон выключен'; }
-  });
+  const mic = lobby.micBtn = el('button', off('mic') ? 'Микрофон выключен' : 'Микрофон включён', chat, () => setMic(off('mic') || !lobby.mic));
   const word = on => on ? 'вкл' : 'выкл';
   // одни и те же переключатели на экране и в VR (там по ним стреляют лучом и жмут курок или щипок)
   const toggle = (key, name, x, change) => {
@@ -2165,13 +2478,14 @@ async function enterLobby(name, code, host){
     return mesh;
   };
   lobby.buttons = [
-    toggle('voice','Голос',-1.05, on => {
+    toggle('voice','Голос',-2, on => {
       Object.values(lobby.audio).forEach(a => a.muted = !on);
       const t = lobby.stream?.getAudioTracks()[0];
-      if (t) t.enabled = on && !mic.textContent.endsWith('выключен');
+      if (t) t.enabled = on && !off('mic');
       mic.disabled = !on;
     }),
-    toggle('text','Чат',1.05, on => { $('log').hidden = input.hidden = send_.hidden = !on; lobby.board.mesh.visible = on; })
+    (lobby.mike = !off('mic'), toggle('mike','Микрофон',0, on => setMic(on))),
+    toggle('text','Чат',2, on => { $('log').hidden = input.hidden = send_.hidden = !on; lobby.board.mesh.visible = on; })
   ];
   if (host) el('button','В бой (выбрать карту)',chat,() => chooseMap(hostStart));
   lobby.deaths = 0; lobby.props = [floor, ring, board, ...lobby.buttons];
@@ -2180,11 +2494,11 @@ async function enterLobby(name, code, host){
 el('button','Общая комната',chat,openHall);
 if (host) el('button','Игроки команды',chat,openTeam);
 el('button','Выйти',chat,() => location.reload());
-  try { lobby.stream = await Promise.race([navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true}}), new Promise((_,no) => setTimeout(no, 8000))]); lobby.mic = true; lobby.stream.getAudioTracks()[0].enabled = lobby.voice; }
+  try { lobby.stream = await Promise.race([navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true}}), new Promise((_,no) => setTimeout(no, 8000))]); lobby.mic = true; lobby.stream.getAudioTracks()[0].enabled = lobby.voice && !off('mic'); }
   catch { const ac = new AudioContext(); lobby.stream = ac.createMediaStreamDestination().stream; mic.textContent = 'Нет доступа к микрофону'; }
-  const peer = lobby.peer = new Peer(host ? id : 'br-guest-' + Math.random().toString(36).slice(2,12)); // свой ID: не запрашиваем его у сервера
+  const peer = lobby.peer = new FirePeer(host ? id : 'br-guest-' + Math.random().toString(36).slice(2,12)); // свой ID: не запрашиваем его у сервера
   peer.on('error', e => {
-    const text = e.type === 'peer-unavailable' ? 'Лобби с таким кодом не найдено' : 'Ошибка связи: '+e.type;
+    const text = e.type === 'p2p' ? 'Телефоны не смогли соединиться напрямую' : e.type === 'rules' ? 'Firebase не пускает: обновите Rules' : e.type === 'peer-unavailable' ? 'Лобби с таким кодом не найдено' : 'Ошибка связи: '+e.type;
     say('', text);
     if (!host && ![...lobby.conns.values()].some(c => c.open)) joinFailed(text);
   });
@@ -2219,7 +2533,7 @@ function sendPose(dt, h){
   lobby.sent = 0;
   const vr = renderer.xr.isPresenting, p = head(), e = new THREE.Euler().setFromQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()), 'YXZ');
   const round = a => a && a.map(v => Math.round(v*1000)/1000);
-  send({t:'pose', name:lobby.name, vr, down:dying > 0, p:round(p.toArray()), rx:e.x, ry:e.y, h:h.map(round)});
+  send({t:'pose', name:lobby.name, sk:cfg.char, vr, down:dying > 0, p:round(p.toArray()), rx:e.x, ry:e.y, h:h.map(round)});
 }
 function lobbyFrame(dt){
   let mx = (keys.KeyD?1:0)-(keys.KeyA?1:0)+joy.x, mz = (keys.KeyS?1:0)-(keys.KeyW?1:0)+joy.y;
@@ -2240,7 +2554,7 @@ function lobbyFrame(dt){
   const h = vr ? readHands() : [null,null];
   poseHand(lobby.own, h[0]); poseHand(lobby.own2, h[1]);
   if (vr){ // своё тело и подсказка, что именно отслеживается
-    lobby.self ??= lobby.room.add(bodyMesh(0x2563eb)).children.at(-1);
+    lobby.self ??= lobby.room.add(bodyMesh(charSkin(cfg.char)[1], charSkin(cfg.char)[2])).children.at(-1);
     poseBody(lobby.self, head(), new THREE.Euler().setFromQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()), 'YXZ').y, h);
     const src = [...renderer.xr.getSession().inputSources];
     const kind = src.some(s => s.hand) ? 'Отслеживаются пальцы' : src.length ? 'Руки от контроллеров' : '';

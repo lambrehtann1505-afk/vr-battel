@@ -294,8 +294,8 @@ function setGfx(n){
 function applyGfx(){
   sun.castShadow = gfx === 2 || (gfx === 1 && mode() === 'pc'); cloudy.value = gfx > 0 ? 1 : 0;
   scene.fog.near = [30,40,60][gfx]; scene.fog.far = [90,130,190][gfx];
-  if (grass) grass.visible = gfx > 0 && !!cfg.grass && MAPS[level%MAPS.length].trees !== 'metro';
-  if (weather) weather.visible = gfx > 0 && !!cfg.weather && MAPS[level%MAPS.length].trees !== 'metro';
+  if (grass) grass.visible = gfx > 0 && !!cfg.grass && curMap().trees !== 'metro';
+  if (weather) weather.visible = gfx > 0 && !!cfg.weather && curMap().trees !== 'metro';
   world.traverse(o => { if (o.isMesh && !o.isInstancedMesh && o.material.isMeshLambertMaterial){ o.castShadow = o !== ground; o.receiveShadow = true; } });
   for (const o of world.userData.extra ?? []) if (o.material === shadowMat) o.visible = !sun.castShadow;
 }
@@ -314,6 +314,163 @@ const MAPS = [
   {name:'Метро',   sky:0x07090c, ground:'#4b4a47', wall:'#8fa39a', roof:0x222222, trees:'metro',  nTree:0, nBox:30, houses:[]}
 ];
 let level = 0, world, solids = [], walls = [], ground;
+const BUILTIN_COUNT = MAPS.length;
+let matchDef = null; // карта текущего матча с друзьями: её присылает хозяин вместе со стартом
+const curMap = () => matchDef ?? MAPS[level % MAPS.length];
+// типы элементов карты: ширина, глубина, высота в метрах
+const LAYOUT_TYPES = {wall:{w:2,d:2,h:3.2}, crate:{w:2,d:2,h:1.6}, cover:{w:2.4,d:.6,h:1.1}, pillar:{w:1.2,d:1.2,h:3.6}};
+// ручная расстановка встроенных карт: [тип, x, z, повернуть (0 или 1)]; зону старта (0, 20) не занимаем
+const LAYOUTS = {
+  'Деревня': [
+    ['cover',-10,-8,0],['cover',-8,-8,0],['cover',-6,-8,0],['cover',6,-8,0],['cover',8,-8,0],['cover',10,-8,0],
+    ['pillar',0,-10,0],
+    ['crate',-12,-14,0],['crate',-12,-12,0],['crate',-14,-14,0],['crate',12,-14,0],['crate',14,-12,0],
+    ['wall',-30,0,0],['wall',-30,2,0],['wall',-30,-2,0],
+    ['cover',-35,10,1],['cover',-35,12,1],['cover',-35,14,1],['cover',35,-10,1],['cover',35,-12,1],
+    ['wall',30,8,0],['wall',30,10,0],['wall',28,10,0],
+    ['crate',-6,28,0],['crate',-4,30,0],['crate',38,22,0],
+    ['crate',-40,-30,0],['crate',-38,-30,0],['crate',-38,-28,0],
+    ['cover',40,28,0],['cover',42,28,0]
+  ],
+  'Пустыня': [
+    ['wall',-2,-30,0],['wall',0,-30,0],['wall',2,-30,0],
+    ['pillar',-14,-4,0],['pillar',-12,-6,0],['pillar',-16,-6,0],
+    ['pillar',10,-16,0],['pillar',12,-18,0],['pillar',8,-18,0],
+    ['cover',-4,4,1],['cover',-4,6,1],['cover',4,-6,1],['cover',4,-4,1],
+    ['crate',26,-30,0],['crate',28,-28,0],['crate',24,-28,0],
+    ['wall',-30,20,0],['wall',-30,22,0],['wall',-28,22,0],
+    ['cover',32,4,1],['cover',32,6,1],['cover',-32,-10,1],
+    ['pillar',-34,-30,0],['pillar',-30,-34,0],['pillar',30,30,0],
+    ['crate',-6,-40,0],['crate',-4,-40,0],['crate',6,40,0],['crate',8,38,0]
+  ],
+  'Зима': [
+    ['wall',-12,-6,0],['wall',-10,-6,0],['wall',-12,-8,0],
+    ['wall',12,-6,0],['wall',10,-6,0],['wall',12,-8,0],
+    ['cover',-6,6,0],['cover',-4,6,0],['cover',4,6,0],['cover',6,6,0],
+    ['pillar',0,-16,0],['pillar',-2,-18,0],['pillar',2,-18,0],
+    ['crate',-20,14,0],['crate',-18,16,0],['crate',20,14,0],['crate',18,16,0],
+    ['wall',-30,-20,1],['wall',-30,-22,1],['wall',30,-20,1],['wall',30,-22,1],
+    ['cover',-36,6,1],['cover',-36,8,1],['cover',36,-6,1],['cover',36,-8,1],
+    ['pillar',-26,28,0],['pillar',26,28,0],['pillar',-28,34,0],['pillar',28,34,0],
+    ['crate',0,34,0],['crate',2,36,0],['crate',-2,36,0]
+  ],
+  'Порт': [
+    ['wall',-12,-12,0],['wall',-12,-10,0],['wall',-10,-12,0],['wall',-10,-10,0],
+    ['wall',12,-12,0],['wall',12,-10,0],['wall',14,-12,0],['wall',14,-10,0],
+    ['crate',-6,6,0],['crate',-4,6,0],['crate',6,6,0],['crate',4,6,0],
+    ['cover',-18,0,1],['cover',-18,2,1],['cover',18,0,1],['cover',18,2,1],
+    ['wall',-20,-30,0],['wall',-18,-30,0],['wall',-16,-30,0],['wall',-20,-32,0],
+    ['wall',20,30,0],['wall',22,30,0],['wall',20,32,0],
+    ['pillar',0,-24,0],['pillar',0,-22,0],['pillar',-2,-24,0],['pillar',2,-24,0],
+    ['crate',-34,20,0],['crate',-34,22,0],['crate',34,-18,0],['crate',34,-16,0],
+    ['cover',-8,30,0],['cover',-6,30,0],['cover',8,-32,0],['cover',10,-32,0]
+  ],
+  'Ночной город': [
+    ['pillar',-10,-6,0],['pillar',10,-6,0],['pillar',-10,6,0],['pillar',10,6,0],
+    ['cover',-4,-14,0],['cover',-2,-14,0],['cover',2,-14,0],['cover',4,-14,0],
+    ['wall',-16,14,0],['wall',-16,16,0],['wall',16,-18,0],['wall',16,-16,0],
+    ['crate',-30,-24,0],['crate',-28,-22,0],['crate',30,24,0],['crate',28,22,0],
+    ['cover',-34,4,1],['cover',-34,6,1],['cover',34,-4,1],['cover',34,-6,1],
+    ['wall',0,-34,0],['wall',2,-34,0],['wall',-2,-34,0],
+    ['pillar',-20,-36,0],['pillar',20,36,0],['pillar',-20,30,0],['pillar',20,-30,0]
+  ],
+  'Метро': [
+    ['cover',-8,-18,0],['cover',-8,-20,0],['cover',8,18,0],['cover',8,20,0],
+    ['crate',-6,-40,0],['crate',6,40,0],['crate',-6,40,0],['crate',6,-40,0],
+    ['pillar',-10,0,0],['pillar',10,0,0],
+    ['cover',-20,-10,1],['cover',20,10,1]
+  ]
+};
+// свои карты: хранятся в браузере, попадают в список карт и в матчи с друзьями
+function savedMaps(){ try { return JSON.parse(localStorage.getItem('ls-maps')) ?? []; } catch { return []; } }
+function customMap(c){ return {name:c.name || 'Моя карта', sky:0x8ec5ee, ground:'#6b8f47', wall:'#9a9a94', roof:0x3f4650, trees:'custom', nTree:0, nBox:0, houses:[], layout:c.items, custom:true}; }
+function loadCustomMaps(){
+  MAPS.length = BUILTIN_COUNT;
+  for (const c of savedMaps()) if (c && Array.isArray(c.items)) MAPS.push(customMap(c));
+  if (cfg.map >= MAPS.length) cfg.map = 0;
+}
+loadCustomMaps();
+function closeEditor(){ document.getElementById('edit')?.remove(); }
+// РЕДАКТОР КАРТ: поле 100 × 100 м, клетка 2 м, рисуем мышью или пальцем
+function openEditor(){
+  closeEditor();
+  const ed = {items:[], tool:'wall', rot:0, index:-1, name:'Моя карта'}, S = 5; // 5 пикселей на метр
+  const wrap = document.body.appendChild(document.createElement('div')); wrap.id = 'edit';
+  wrap.style.cssText = 'position:fixed;inset:0;z-index:9000;background:rgba(5,12,28,.97);color:#fff;font:16px sans-serif;overflow:auto;padding:12px;display:flex;flex-direction:column;align-items:center;gap:10px';
+  const cv = document.createElement('canvas'); cv.width = cv.height = 500;
+  cv.style.cssText = 'width:min(500px,94vw);height:auto;touch-action:none;border-radius:10px;cursor:crosshair';
+  const g = cv.getContext('2d');
+  const btn = (text, fn, active) => { const b = document.createElement('button'); b.textContent = text; b.onclick = fn; b.style.cssText = 'font:bold 15px sans-serif;color:#fff;background:' + (active ? '#2563eb' : '#22407a') + ';border:0;border-radius:10px;padding:10px 12px;min-height:40px'; return b; };
+  const row = (...els) => { const d = document.createElement('div'); d.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;justify-content:center'; d.append(...els); return d; };
+  const name = document.createElement('input'); name.maxLength = 20; name.placeholder = 'Название'; name.style.cssText = 'font:16px sans-serif;padding:8px;border-radius:8px;border:0;width:220px';
+  name.oninput = () => ed.name = name.value;
+  const sel = document.createElement('select'); sel.style.cssText = 'font:16px sans-serif;padding:8px;border-radius:8px;max-width:260px';
+  const fill = () => { sel.innerHTML = ''; sel.append(new Option('— новая карта —', '')); savedMaps().forEach((m,i) => sel.append(new Option(m.name, String(i)))); sel.value = ed.index >= 0 ? String(ed.index) : ''; };
+  sel.onchange = () => {
+    const m = savedMaps()[+sel.value];
+    if (!m) Object.assign(ed, {items:[], index:-1, name:'Моя карта'});
+    else Object.assign(ed, {items:m.items.map(i => [...i]), index:+sel.value, name:m.name});
+    name.value = ed.name; draw();
+  };
+  const COLOR = {wall:'#9a9a94', crate:'#b8864b', cover:'#6d7178', pillar:'#e2dccd'};
+  const draw = () => {
+    g.fillStyle = '#4f6b38'; g.fillRect(0,0,500,500);
+    g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 1;
+    for (let i = 0; i <= 50; i++){ g.beginPath(); g.moveTo(i*10,0); g.lineTo(i*10,500); g.moveTo(0,i*10); g.lineTo(500,i*10); g.stroke(); }
+    for (const [t,x,z,r] of ed.items){
+      const T = LAYOUT_TYPES[t], w = (r ? T.d : T.w)*S, d = (r ? T.w : T.d)*S;
+      g.fillStyle = COLOR[t]; g.fillRect((x+HALF)*S - w/2, (z+HALF)*S - d/2, w, d);
+    }
+    g.fillStyle = '#4ade80'; g.beginPath(); g.arc(HALF*S, (20+HALF)*S, 7, 0, 7); g.fill(); // старт игрока
+  };
+  const near = (x,z) => Math.abs(x) <= 3 && Math.abs(z-20) <= 4; // у старта не ставим
+  const paint = (x,z) => {
+    if (near(x,z) && ed.tool !== 'erase') return;
+    ed.items = ed.items.filter(i => !(i[1] === x && i[2] === z));
+    if (ed.tool !== 'erase') ed.items.push([ed.tool, x, z, ed.tool === 'cover' ? ed.rot : 0]);
+    draw();
+  };
+  const cellAt = ev => {
+    const r = cv.getBoundingClientRect();
+    const ci = Math.min(49, Math.max(0, Math.floor((ev.clientX - r.left) / r.width * 50)));
+    const cj = Math.min(49, Math.max(0, Math.floor((ev.clientY - r.top) / r.height * 50)));
+    return [ci*2 - HALF + 1, cj*2 - HALF + 1];
+  };
+  let drawing = false;
+  cv.onpointerdown = ev => { cv.setPointerCapture(ev.pointerId); drawing = true; paint(...cellAt(ev)); };
+  cv.onpointermove = ev => { if (drawing) paint(...cellAt(ev)); };
+  cv.onpointerup = cv.onpointercancel = () => drawing = false;
+  const TN = {wall:'Стена', crate:'Ящик', cover:'Укрытие', pillar:'Колонна', erase:'Ластик'};
+  const toolBox = document.createElement('div');
+  const renderTools = () => toolBox.replaceChildren(row(
+    ...['wall','crate','cover','pillar','erase'].map(t => btn(TN[t], () => { ed.tool = t; renderTools(); }, ed.tool === t)),
+    btn('↻ Поворот укрытия: ' + (ed.rot ? 'да' : 'нет'), () => { ed.rot ^= 1; renderTools(); })
+  ));
+  const save = () => {
+    const list = savedMaps();
+    if (ed.items.length === 0) return toast('Нарисуйте хотя бы один элемент');
+    if (ed.index < 0 && list.length >= 12) return toast('Можно сохранить до 12 своих карт');
+    const entry = {name: ed.name.trim() || 'Моя карта', items: ed.items};
+    if (ed.index >= 0) list[ed.index] = entry; else { list.push(entry); ed.index = list.length - 1; }
+    try { localStorage.setItem('ls-maps', JSON.stringify(list)); } catch { return toast('Не удалось сохранить: нет места в браузере'); }
+    loadCustomMaps(); fill(); toast('Карта «' + entry.name + '» сохранена');
+  };
+  const del = () => {
+    if (ed.index < 0) return;
+    const list = savedMaps(); list.splice(ed.index, 1);
+    try { localStorage.setItem('ls-maps', JSON.stringify(list)); } catch {}
+    Object.assign(ed, {items:[], index:-1, name:'Моя карта'}); name.value = ed.name;
+    loadCustomMaps(); fill(); draw(); toast('Карта удалена');
+  };
+  const testPlay = () => { save(); if (ed.index < 0) return; closeEditor(); startOffline(BUILTIN_COUNT + ed.index); };
+  const hint = document.createElement('div');
+  hint.style.cssText = 'opacity:.75;text-align:center;max-width:520px;font-size:14px';
+  hint.textContent = 'Рисуйте мышью или пальцем, ластик стирает. Зелёная точка — старт игрока, рядом ничего не ставится. Сохранённая карта появляется в списке карт, и её можно играть с друзьями: хозяин передаёт карту всем в лобби.';
+  name.value = ed.name; fill(); renderTools(); draw();
+  wrap.append(row(name, sel), cv, toolBox,
+    row(btn('💾 Сохранить', save), btn('▶ Проверить', testPlay), btn('🗑 Удалить', del), btn('Очистить', () => { ed.items = []; draw(); }), btn('← В меню', () => { closeEditor(); show(); })),
+    hint);
+}
 function texture(base, kind, rx, ry){
   const c = document.createElement('canvas'); c.width = c.height = 512;
   const g = c.getContext('2d'); g.scale(4,4);
@@ -463,7 +620,7 @@ function buildMap(){
   }
   world = new THREE.Group(); scene.add(world);
   solids = []; walls = [];
-  const M = MAPS[level % MAPS.length];
+  const M = curMap();
   scene.background.set(M.sky); scene.fog.color.set(M.sky);
   skyLow.value.set(M.sky); skyTop.value.set(M.sky).multiplyScalar(.45);
   paintHills(M);
@@ -481,6 +638,16 @@ function buildMap(){
     solid(8,3,.4,wall,x,z-4); solid(.4,3,8,wall,x-4,z); solid(.4,3,8,wall,x+4,z);
     solid(2.8,3,.4,wall,x-2.6,z+4); solid(2.8,3,.4,wall,x+2.6,z+4);
     for (const s of [-1,1]) box(4.6,.2,9,M.roof,x+s*2.1,3.65,z,world).rotation.z = -s*.3;
+  }
+  // ручная расстановка укрытий: ставится до случайных ящиков, чтобы те её не перекрывали
+  const lay = M.layout ?? LAYOUTS[M.name] ?? [];
+  if (lay.length){
+    const mt = {wall, crate, cover:texture('#6d7178','brick',1,1), pillar:texture('#e2dccd','tile',1,1)};
+    for (const [t,x,z,r] of lay){
+      const T = LAYOUT_TYPES[t]; if (!T) continue;
+      const rot = r ? 1 : 0;
+      solid(rot ? T.d : T.w, T.h, rot ? T.w : T.d, mt[t], x, z);
+    }
   }
   for (let i=0;i<M.nBox;i++){ const p = freeSpot(2); if (p.distanceTo(V(0,0,20)) > 6) solid(rnd(1,2.2), rnd(1,1.8), rnd(1,2.2), crate, p.x, p.z); }
   const cargo = ['#b83b32','#2f6da8','#d18b28','#3d8b5a'].map(c => texture(c,'brick',3,1));
@@ -1190,7 +1357,12 @@ function melee(point){
   if (me.cd > 0 || dying || over) return;
   const g = GUNS[me.gun];
   const bot = bots.find(b => !b.dead && Math.hypot(b.root.position.x-point.x, b.root.position.z-point.z) < .55*b.root.scale.y && point.y > .2 && point.y < 2.1*b.root.scale.y && visible(head(),V(b.root.position.x,1.3*b.root.scale.y,b.root.position.z)));
-  if (!bot) return;
+  if (!bot){ // удар по игроку-другу (ножом, топором, кулаком)
+    const victim = lobby?.match && [...lobby.people].find(([, a]) => !a.down && a.body.userData.torso.position.distanceTo(point) < .9);
+    if (!victim) return;
+    me.cd = g.rate; impact(point, 0xaa2222); hitMarker(); strike(victim[0], g.dmg);
+    return;
+  }
   const blade = me.gun === 'knife' || me.gun === 'axe';
   me.cd = g.rate; impact(point, blade ? 0xffdd55 : 0xaa2222);
   if (blade){ bot.clean = true; chop(bot, point, !renderer.xr.isPresenting); } puff(.14,.5,'lowpass',900,{end:200}); thump(120,50,.1,.4); buzz(1,90);
@@ -1251,7 +1423,6 @@ function fire(){ if (off('fire')) return;
     me.cd = 0;
     for (const d of (vr ? [.3,.6] : [.8,1.3,1.8])) melee(from.clone().addScaledVector(dir,d).setY(1.2));
     me.cd = Math.max(me.cd, me.gun === 'axe' ? .8 : .3);
-    if (lobby) for (const [id,a] of lobby.people) if (!a.down && a.body.userData.torso.position.distanceTo(from.clone().addScaledVector(dir,1)) < 1) strike(id, me.gun === 'axe' ? 90 : 25);
     return;
   }
   if (!me.ammo){ reload(); return; }
@@ -1366,7 +1537,7 @@ function drawHud(){
   const near = loot.find(l => l.type !== 'med' && Math.hypot(l.m.position.x-p.x, l.m.position.z-p.z) < 2.5);
   const melee = GUNS[me.gun]?.melee;
   const lines = [
-    `${MAPS[level%MAPS.length].name}   ❤ ${Math.ceil(Math.max(me.hp,0))}   ${lobby ? 'Игроки: '+(lobby.people.size+1) : 'Боты: '+alive}   $${money}`,
+    `${curMap().name}   ❤ ${Math.ceil(Math.max(me.hp,0))}   ${lobby ? 'Игроки: '+(lobby.people.size+1) : 'Боты: '+alive}   $${money}`,
     melee ? GUNS[me.gun].name : me.gun ? `${GUNS[me.gun].name}  ${me.reload > 0 ? 'перезарядка…' : me.ammo+' / '+me.reserve}` : 'Найдите оружие',
     dying > 0 ? `Вы погибли. Возрождение: ${Math.ceil(dying)}` : over ? result : Math.hypot(p.x,p.z) > radius ? 'ВЫ ВНЕ ЗОНЫ!' : chests.some(c => !c.open && Math.hypot(c.g.position.x-p.x, c.g.position.z-p.z) < 2.2) ? 'Грип / E: открыть сундук' : near ? `Подобрать: ${GUNS[near.type].name}` : ''
   ];
@@ -1384,7 +1555,7 @@ function drawHud(){
   tex.needsUpdate = true;
 }
 
-function nextMap(){ if (lobby || dying > 0) return; level++; reset(); }
+function nextMap(){ if (lobby || dying > 0) return; level++; matchDef = null; reset(); }
 function reset(){
   buildMap();
   holes.forEach(h => scene.remove(h)); holes = [];
@@ -1925,6 +2096,7 @@ el('p', statsText(), box);
 }
 el('button','🎮 Играть с друзьями',box,() => register(openPlay));
     el('button','Общая комната',box,() => register(openHall));
+el('button','🛠 Редактор карт',box,openEditor);
 el('button','Настройки',box,() => show('set'));
     el('p',note,box);
     return;
@@ -2120,20 +2292,21 @@ function intro(){
 function animateIntro(dt){
   if (introT <= 0) return;
   introT -= dt;
-  const text = introT > 2 ? MAPS[level % MAPS.length].name : introT > .5 ? String(Math.ceil((introT-.5)/.5)) : 'В БОЙ!';
+  const text = introT > 2 ? curMap().name : introT > .5 ? String(Math.ceil((introT-.5)/.5)) : 'В БОЙ!';
   if (text !== banner.userData.text){ banner.userData.text = text; banner.userData.age = 0; banner.material.map?.dispose(); banner.material.map = label(text).t; banner.material.needsUpdate = true; beep(700,.1,.15); }
   const k = 1 + Math.max(0, .25 - (banner.userData.age += dt))*3;
   banner.scale.set(.8*k,.15*k,1); fade.material.color.set(0); fade.material.opacity = Math.max(0, introT-2.7);
   banner.visible = introT > 0;
 }
-function startOffline(i){ level = i; reset(); deaths = 0; play(); intro(); }
+function startOffline(i){ level = i; matchDef = null; reset(); deaths = 0; play(); intro(); }
 function hostStart(i){
   if (!Number.isInteger(i) || !MAPS[i]) return;
-  const msg = {t:'start', map:i, seed:Math.random()*1e9|0};
+  const msg = {t:'start', map:i, seed:Math.random()*1e9|0, def:MAPS[i]}; // описание карты уходит всем, даже своим
   send(msg); startMatch(msg);
 }
 function startMatch(m){
-  if (!MAPS[m.map]) return;
+  if (!m.def) return;
+  matchDef = m.def;
   closePicker(); lobby.match = m; lobby.deaths = 0;
   lobby.saved.forEach(([o,v]) => o.visible = v);
   lobby.props.forEach(o => o.visible = false); lobby.own.visible = lobby.own2.visible = false;
@@ -2175,15 +2348,17 @@ function span(o, a, b){
   const d = b.clone().sub(a), len = d.length(), r = o.userData.r;
   o.position.copy(a).addScaledVector(d,.5); o.scale.set(r, len || .001, r); o.quaternion.setFromUnitVectors(UP, d.normalize());
 }
-function poseBody(g, p, yaw, h){
+function poseBody(g, p, yaw, h, feet = 0, step = 0){
   const {torso, legs, arms, fists, neck, boots} = g.userData, side = V(Math.cos(yaw),0,-Math.sin(yaw)), back = V(Math.sin(yaw),0,Math.cos(yaw));
   const chest = p.clone().addScaledVector(back,.08); chest.y -= .5;
   torso.position.copy(chest); torso.rotation.y = yaw;
   span(neck, chest.clone().add(V(0,.25,0)), p.clone().addScaledVector(back,.04).add(V(0,-.1,0)));
   [-1,1].forEach((k,i) => {
     const hip = chest.clone().addScaledVector(side,k*.1); hip.y -= .25;
-    span(legs[i], hip, V(hip.x, .08, hip.z));
-    boots[i].scale.set(.13,.11,.26); boots[i].rotation.y = yaw; boots[i].position.set(hip.x, .055, hip.z).addScaledVector(back,-.05);
+    // ноги стоят на земле (или на высоте прыжка) и качаются при беге
+    const foot = V(hip.x, feet+.08, hip.z).addScaledVector(back, -Math.sin(step + i*Math.PI)*.22);
+    span(legs[i], hip, foot);
+    boots[i].scale.set(.13,.11,.26); boots[i].rotation.y = yaw; boots[i].position.set(foot.x, feet+.055, foot.z).addScaledVector(back,-.05);
     const shoulder = chest.clone().addScaledVector(side,k*.23); shoulder.y += .2;
     const tracked = !!h?.[i];
     const wrist = tracked ? V().fromArray(h[i]) : shoulder.clone().addScaledVector(side,k*.08).add(V(0,-.55,0));
@@ -2321,11 +2496,29 @@ if (lobby.host) send({...m, id}, from);
   let a = lobby.people.get(id);
   if (a && (a.vr !== !!m.vr || a.sk !== m.sk)){ lobby.room.remove(a.root, ...a.h); a = null; }
   if (!a){ if (!lobby.people.has(id)) say('', name+' в лобби'); joined(name); a = avatar(name, !!m.vr, id, m.sk); lobby.people.set(id,a); }
-  const [x,y,z] = m.p.map(Number);
-  a.down = !!m.down; a.root.visible = !a.down;
-  a.gun.visible = !!lobby.match; a.gun.position.set(x - Math.sin(+m.ry || 0)*.35, y-.45, z - Math.cos(+m.ry || 0)*.35); a.gun.rotation.y = +m.ry || 0;
-  a.head.position.set(x,y,z); a.head.rotation.set(+m.rx || 0, +m.ry || 0, 0, 'YXZ');
-  poseBody(a.body, V(x,y,z), +m.ry || 0, m.h); a.tag.position.set(x,y+.35,z);
+  const [x,y,z] = m.p.map(Number), yaw = +m.ry || 0, feet = Math.max(0, +m.jy || 0);
+  // бег: шаг по пройденному расстоянию (по горизонтали)
+  const dist = a.last ? Math.hypot(x-a.last[0], z-a.last[1]) : 0;
+  a.last = [x,z]; a.step = (a.step ?? 0) + dist*4; a.moving = dist > .01;
+  a.down = !!m.down; a.root.visible = true;
+  // оружие, которое игрок держит (раньше всем показывали одинаковый блок)
+  if (a.gunType !== (m.gun || '')){
+    a.gunType = m.gun || ''; a.model?.removeFromParent();
+    a.model = GUNS[a.gunType] ? gunModel(a.gunType) : null;
+    if (a.model) a.root.add(a.model);
+  }
+  a.gun.visible = false;
+  if (a.model){ a.model.position.set(x - Math.sin(yaw)*.35, y-.45, z - Math.cos(yaw)*.35); a.model.rotation.set(0, yaw, 0); a.model.visible = !!lobby.match && !a.down; }
+  if (a.down){ // падение: тело лежит на земле, поворачиваясь вокруг ног
+    poseBody(a.body, V(0,1.6,0), yaw, null, 0, 0);
+    a.body.position.set(x,0,z); a.body.rotation.set(-Math.PI/2, yaw, 0);
+    a.body.updateMatrix(); a.head.position.set(0,1.6,0).applyMatrix4(a.body.matrix); a.head.quaternion.copy(a.body.quaternion);
+  } else {
+    poseBody(a.body, V(x,y,z), yaw, m.h, feet, a.moving ? a.step : 0);
+    a.body.position.set(0,0,0); a.body.rotation.set(0,0,0);
+    a.head.position.set(x,y,z); a.head.rotation.set(+m.rx || 0, yaw, 0, 'YXZ');
+  }
+  a.tag.position.set(x,y+.35,z);
   a.h.forEach((g,i) => poseHand(g, a.down ? null : m.h?.[i]));
 }
 function link(conn){
@@ -2535,7 +2728,7 @@ function sendPose(dt, h){
   lobby.sent = 0;
   const vr = renderer.xr.isPresenting, p = head(), e = new THREE.Euler().setFromQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()), 'YXZ');
   const round = a => a && a.map(v => Math.round(v*1000)/1000);
-  send({t:'pose', name:lobby.name, sk:cfg.char, vr, down:dying > 0, p:round(p.toArray()), rx:e.x, ry:e.y, h:h.map(round)});
+  send({t:'pose', name:lobby.name, sk:cfg.char, vr, down:dying > 0, p:round(p.toArray()), rx:e.x, ry:e.y, h:h.map(round), gun:me?.gun || '', jy:round([Math.max(0, rig.position.y)])[0]});
 }
 function lobbyFrame(dt){
   let mx = (keys.KeyD?1:0)-(keys.KeyA?1:0)+joy.x, mz = (keys.KeyS?1:0)-(keys.KeyW?1:0)+joy.y;

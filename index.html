@@ -1904,7 +1904,7 @@ function show(page='main', note=''){
     const name = {value:myNick}, code = field('Код друга', '');
     const go = host => {
       const c = host ? Math.random().toString(36).slice(2,7) : code.value.trim().toLowerCase();
-      if (c) enterLobby(name.value.trim() || 'Игрок', c, host);
+      if (c) register(() => enterLobby(myNick || name.value.trim() || 'Игрок', c, host));
     };
     teamButtons(box, t => wantTeam = t);
 el('button','Создать лобби',box,() => go(true));
@@ -2393,9 +2393,11 @@ class Link extends Emitter {
 }
 class FirePeer extends Emitter {
   links = new Map(); connections = {}; destroyed = false; disconnected = false;
-  constructor(id){ super(); this.id = id; this.start().catch(() => this.emit('error', {type:'rules'})); }
+  constructor(id){ super(); this.id = id; this.start().catch(e => this.emit('error', {type: e?.type === 'auth' ? 'auth' : 'rules', detail: e?.code ?? e?.message ?? ''})); }
   async start(){
-    this.uid = F.auth.currentUser.uid;
+    const user = F.auth.currentUser;
+    if (!user) throw {type:'auth'}; // не вошли в аккаунт: без него Firebase не пустит
+    this.uid = user.uid;
     const owner = dbRef('rtc/owners/'+this.id), box = dbRef('rtc/box/'+this.id);
     await F.set(owner, this.uid);
     await F.onDisconnect(box).remove(); await F.onDisconnect(owner).remove();
@@ -2498,7 +2500,7 @@ el('button','Выйти',chat,() => location.reload());
   catch { const ac = new AudioContext(); lobby.stream = ac.createMediaStreamDestination().stream; mic.textContent = 'Нет доступа к микрофону'; }
   const peer = lobby.peer = new FirePeer(host ? id : 'br-guest-' + Math.random().toString(36).slice(2,12)); // свой ID: не запрашиваем его у сервера
   peer.on('error', e => {
-    const text = e.type === 'p2p' ? 'Телефоны не смогли соединиться напрямую' : e.type === 'rules' ? 'Firebase не пускает: обновите Rules' : e.type === 'peer-unavailable' ? 'Лобби с таким кодом не найдено' : 'Ошибка связи: '+e.type;
+    const text = e.type === 'auth' ? 'Войдите в аккаунт, чтобы играть с друзьями' : e.type === 'p2p' ? 'Телефоны не смогли соединиться напрямую (нужен TURN-сервер)' : e.type === 'rules' ? 'Firebase не пускает' + (e.detail ? ' (' + e.detail + ')' : '') + ': проверьте Rules' : e.type === 'peer-unavailable' ? 'Лобби с таким кодом не найдено' : 'Ошибка связи: '+e.type;
     say('', text);
     if (!host && ![...lobby.conns.values()].some(c => c.open)) joinFailed(text);
   });
@@ -2511,7 +2513,7 @@ el('button','Выйти',chat,() => location.reload());
   peer.once('open', () => {
     if (host) return say('', 'Отправьте код друзьям: '+code);
     const conn = peer.connect(id, {reliable:true}); link(conn); call(id);
-    setTimeout(() => { if (!conn.open) joinFailed('Друг не отвечает. Проверьте код и что он ещё в лобби.'); }, 12000);
+    setTimeout(() => { if (!conn.open) joinFailed('Друг не отвечает. Проверьте код и что он ещё в лобби.'); }, 25000);
   });
 }
 function joinFailed(text){
@@ -2954,14 +2956,14 @@ setInterval(() => {
 // ПОНЯТНЫЙ ЭКРАН МУЛЬТИПЛЕЕРА
 function openPlay(){
   const card = panel('🎮 Игра с друзьями');
-  el('button','➕ Создать свою команду',card,() => { closeWin(); enterLobby(myNick, Math.random().toString(36).slice(2,7), true); });
+  el('button','➕ Создать свою команду',card,() => { closeWin(); register(() => enterLobby(myNick, Math.random().toString(36).slice(2,7), true)); });
   el('div','или введите код друга:',card);
   const code = el('input','',card); code.placeholder = 'Код из 5 знаков'; code.autocapitalize = 'none';
   code.onkeydown = e => e.stopPropagation();
   el('button','➡️ Войти к другу',card,() => {
     const c = code.value.trim().toLowerCase();
     if (!/^[a-z0-9]{1,16}$/.test(c)) return toast('Введите код');
-    closeWin(); enterLobby(myNick, c, false);
+    closeWin(); register(() => enterLobby(myNick, c, false));
   });
   el('button','🌍 Общая комната',card,openHall);
   el('button','Назад',card,closeWin);

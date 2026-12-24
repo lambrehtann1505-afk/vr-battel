@@ -117,7 +117,9 @@ const rnd = (a,b) => a + Math.random()*(b-a);
 const renderer = new THREE.WebGLRenderer({antialias:true});
 renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
-document.body.append(renderer.domElement, VRButton.createButton(renderer, {optionalFeatures:['hand-tracking']}));
+const vrBtn = VRButton.createButton(renderer, {optionalFeatures:['hand-tracking']});
+document.body.append(renderer.domElement, vrBtn);
+Promise.resolve(navigator.xr?.isSessionSupported('immersive-vr')).then(ok => { if (!ok) vrBtn.hidden = true; }).catch(() => {});
 const DEF = {vrsmooth:1,mode:'auto',sens:1,tsens:1,inv:0,hand:'right',size:1,moveHand:'left',turn:30,gfx:1,fov:75,grass:1,weather:1,volume:100,vibro:1,hud:1,cross:'#ffffff',laser:0,csize:18,fps:0,map:0,bots:7,diff:1,zone:.35,keys:{}};
 let cfg = {...DEF};
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('br-cfg'))); } catch {}
@@ -236,7 +238,7 @@ function decorate(M){
   sunGlow.material.color.set(night ? 0x8899ff : 0xffdd99); sunGlow.scale.setScalar(night ? 25 : 55);
   const metro = M.trees === 'metro';
   sun.intensity = night ? 1.1 : metro ? 1.2 : 2.3; hemi.intensity = night ? 1.6 : metro ? 1.7 : 1.35;
-  hemi.color.set(metro ? 0xffe2bb : M.sky).lerp(new THREE.Color(0xffffff), .6); hemi.groundColor.set(M.ground).multiplyScalar(.7);
+  hemi.color.set(metro ? 0xffe2bb : M.sky).lerp(new THREE.Color(0xffffff), .6); hemi.groundColor.set(M.ground).lerp(new THREE.Color(0xffffff), .45);
   sun.color.set(night ? 0x7788ff : M.name === 'Пустыня' ? 0xffcc88 : 0xfff0d0);
   const blades = new THREE.BufferGeometry(), pts = [];
   for (let k=0;k<5;k++){
@@ -365,6 +367,33 @@ function solid(w,h,d,material,x,z){
   const m = box(w,h,d,0xffffff,x,h/2,z,world);
   m.material = material; solids.push(m); walls.push({x,z,w:w/2,d:d/2});
 }
+// горы на горизонте и земля до самого края
+const hills = new THREE.Group(); scene.add(hills);
+const hillMats = [0,1].map(() => new THREE.MeshLambertMaterial({fog:false, flatShading:true}));
+const farGround = new THREE.Mesh(new THREE.CircleGeometry(190, 48), new THREE.MeshLambertMaterial());
+farGround.rotation.x = -Math.PI/2; farGround.position.y = -.1; hills.add(farGround);
+for (let i=0;i<44;i++){
+  const near = i%2, a = i/44*Math.PI*2, d = near ? 85 : 115, h = (near ? 9 : 22) + Math.random()*(near ? 9 : 20);
+  const m = new THREE.Mesh(new THREE.ConeGeometry(h*(near ? 1.6 : 1.1), h, 6), hillMats[near]);
+  m.position.set(Math.cos(a)*d, h/2-1, Math.sin(a)*d); m.rotation.y = Math.random()*6; hills.add(m);
+}
+function paintHills(M){
+  hills.visible = M.trees !== 'metro';
+  const sky = new THREE.Color(M.sky), ground = new THREE.Color(M.ground);
+  hillMats[0].color.copy(sky).lerp(ground, .5); // дальние горы растворяются в небе
+  hillMats[1].color.copy(ground).lerp(sky, .2);
+  farGround.material.color.copy(ground).multiplyScalar(.8);
+  for (const m of blood.splice(0)) scene.remove(m);
+}
+var blood = [];
+const bloodGeo = new THREE.CircleGeometry(.6, 12), bloodMat = new THREE.MeshBasicMaterial({color:0x5a0d0d, transparent:true, opacity:.7, depthWrite:false});
+function bloodStain(pos){
+  const m = new THREE.Mesh(bloodGeo, bloodMat);
+  m.rotation.x = -Math.PI/2; m.position.set(pos.x, .03, pos.z); m.scale.setScalar(.7 + Math.random()*.7);
+  scene.add(m); blood.push(m);
+  if (blood.length > 25) scene.remove(blood.shift());
+}
+
 function buildMap(){
   if (world){
     scene.remove(world);
@@ -379,6 +408,7 @@ function buildMap(){
   const M = MAPS[level % MAPS.length];
   scene.background.set(M.sky); scene.fog.color.set(M.sky);
   skyLow.value.set(M.sky); skyTop.value.set(M.sky).multiplyScalar(.45);
+  paintHills(M);
   const gg = new THREE.PlaneGeometry(HALF*2, HALF*2, 32, 32), gp = gg.attributes.position, shade = [];
   for (let i=0;i<gp.count;i++){
     const x = gp.getX(i), y = gp.getY(i), k = .9 + Math.sin(x*.17+level)*Math.cos(y*.13)*.12 + rnd(-.05,.05);
@@ -720,6 +750,46 @@ function animateFx(dt){
   }
 }
 let drawT = 0;
+const dmgTex = new Map(); // вылетающие цифры урона
+function damageNumber(point, dmg, head){
+  const text = (head ? '💀 ' : '') + Math.round(dmg), key = text + head;
+  let map = dmgTex.get(key);
+  if (!map){
+    const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+    const g = c.getContext('2d'); g.font = 'bold 72px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 10; g.strokeStyle = '#000'; g.strokeText(text,128,64); g.fillStyle = head ? '#ffd23f' : '#fff'; g.fillText(text,128,64);
+    map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; dmgTex.set(key, map);
+  }
+  const n = new THREE.Sprite(new THREE.SpriteMaterial({map, transparent:true, depthTest:false}));
+  const size = Math.max(.35, point.distanceTo(head3()) * .06); // видно и издалека
+  n.position.copy(point); n.position.y += .15; n.scale.set(size, size/2, 1);
+  n.userData.v = V(rnd(-.3,.3), 1, rnd(-.3,.3));
+  scene.add(n); fx.push({life:.7, objs:[n]});
+}
+const head3 = () => camera.getWorldPosition(V());
+// свет выстрелов и взрывов, тряска камеры
+const muzzleLight = new THREE.PointLight(0xffaa44, 0, 9), boomLight = new THREE.PointLight(0xff7722, 0, 22);
+scene.add(muzzleLight, boomLight);
+let shake = 0, shakeHp = 100;
+function fireball(at){
+  boomLight.position.copy(at); boomLight.position.y += .6; boomLight.intensity = 120;
+  shake = Math.max(shake, 1 - at.distanceTo(head3())/20);
+  for (let i=0;i<10;i++){
+    const smoke = i > 5, f = new THREE.Sprite(flashMat.clone());
+    if (smoke){ f.material.blending = THREE.NormalBlending; f.material.color.set(0x333333); }
+    else f.material.color.set(i%2 ? 0xff5511 : 0xffcc44);
+    f.position.copy(at); f.scale.setScalar(smoke ? 1 : 1.8);
+    f.userData = {v:V(rnd(-2,2), rnd(.3,2.5), rnd(-2,2)), grow:smoke ? 2 : 4};
+    scene.add(f); fx.push({life:smoke ? 1.4 : .35, objs:[f]});
+  }
+}
+function updateJuice(dt){
+  muzzleLight.intensity *= Math.exp(-dt*30); boomLight.intensity *= Math.exp(-dt*7);
+  muzzleLight.visible = boomLight.visible = gfx > 0;
+  if (me && me.hp < shakeHp - 1) shake = Math.max(shake, .5);
+  shakeHp = me ? me.hp : 100;
+  shake = Math.max(0, shake - dt*2.5);
+}
 function hitMarker(){
   const a = $('aim').style; a.setProperty('--c','#ff3333'); a.rotate = '45deg';
   setTimeout(() => { a.setProperty('--c', cfg.cross); a.rotate = ''; }, 120);
@@ -805,6 +875,7 @@ function hurtBot(bot, dmg, mine){
   bot.hp -= dmg;
   if (bot.hp > 0) return;
   bot.dead = .001;
+  bloodStain(bot.root.position);
   if (mine){
     money += 100; beep(1000,.25); onKill();
     const away = bot.root.position.clone().sub(head()); away.y = 0; away.normalize().multiplyScalar(3.5);
@@ -812,6 +883,7 @@ function hurtBot(bot, dmg, mine){
   }
   burst(bot.root.position.clone().add(V(0,1.3,0)));
   if (bot.gun) drop(bot.gun, bot.root.position);
+  if (mine && Math.random() < .3) drop('med', bot.root.position.clone().add(V(.8,0,0)));
 }
 
 // игрок
@@ -920,10 +992,12 @@ function fire(){
   if (!me.ammo){ reload(); return; }
   const g = GUNS[me.gun];
   me.ammo--; me.cd = g.rate; kick = 1;
-  if (!renderer.xr.isPresenting) camera.rotation.x = Math.min(1.4, camera.rotation.x + g.kick*.007); // отдача камеры buzz(Math.min(1,g.kick*.5), 50);
-  shot(me.gun); botHear(muzzle, me.gun === 'pistol' ? 40 : 55); if (lobby) send({t:'shot', gun:me.gun, p:muzzle.toArray()});
+  if (!renderer.xr.isPresenting) camera.rotation.x = Math.min(1.4, camera.rotation.x + g.kick*.007); // отдача камеры
+  buzz(Math.min(1,g.kick*.5), 50);
   weapon3d.updateWorldMatrix(true,false);
   const muzzle = weapon3d.localToWorld(V(0,0,-g.len));
+  muzzleLight.position.copy(muzzle); muzzleLight.intensity = 9;
+  shot(me.gun); botHear(muzzle, me.gun === 'pistol' ? 40 : 55); if (lobby) send({t:'shot', gun:me.gun, p:muzzle.toArray()});
   bit(weapon3d.localToWorld(V(.05,.03,-.08)), 0xd4a017, .022, V(rnd(.8,1.5),rnd(1,2),rnd(-.3,.3)).applyQuaternion(rig.quaternion), .6); // гильза
   const vr = renderer.xr.isPresenting;
   const origin = vr ? muzzle : head();
@@ -943,8 +1017,10 @@ function fire(){
     if (hit?.object.userData.player){ impact(hit.point,0xaa2222); strike(hit.object.userData.player, g.dmg); hitMarker(); }
     const bot = hit && bots.find(b => b.parts.includes(hit.object));
     if (bot){
-      hurtBot(bot, g.dmg * (hit.object === bot.head ? 2 : 1), true); hitMarker();
-      beep(1500,.06);
+      const isHead = hit.object === bot.head, dmg = g.dmg * (isHead ? 2 : 1);
+      damageNumber(hit.point, dmg, isHead);
+      hurtBot(bot, dmg, true); hitMarker();
+      beep(isHead ? 2600 : 1500, isHead ? .12 : .06);
     }
   }
 }
@@ -958,6 +1034,67 @@ const hud = new THREE.Mesh(new THREE.PlaneGeometry(.6,.2),
   new THREE.MeshBasicMaterial({map:tex, transparent:true, depthTest:false}));
 hud.position.set(0,-.3,-1); hud.renderOrder = 9; camera.add(hud);
 let shown = '';
+// затемнение по краям кадра
+const vignette = document.body.appendChild(document.createElement('div'));
+vignette.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse at center,transparent 60%,rgba(0,0,0,.35))';
+
+// гранаты
+let nades = [], nadeAt = 0;
+function throwNade(){
+  if (paused() || inRoom() || dying > 0 || over) return;
+  const wait = nadeAt - performance.now();
+  if (wait > 0){ toast('Граната через ' + Math.ceil(wait/1000) + ' с'); return; }
+  nadeAt = performance.now() + 8000;
+  const dir = V(0,0,-1).transformDirection(camera.matrixWorld);
+  const m = box(.12,.14,.12,0x3f6b2a,0,0,0);
+  m.position.copy(head()).addScaledVector(dir,.5);
+  nades.push({m, t:1.5, v:dir.multiplyScalar(13).add(V(0,3,0))});
+}
+function updateNades(dt){
+  for (let i=nades.length-1;i>=0;i--){
+    const n = nades[i];
+    n.v.y -= 9.8*dt; n.m.position.addScaledVector(n.v, dt); n.m.rotation.x += dt*9;
+    if (n.m.position.y < .08){ n.m.position.y = .08; n.v.y = Math.abs(n.v.y)*.4; n.v.x *= .7; n.v.z *= .7; }
+    if ((n.t -= dt) > 0) continue;
+    const at = n.m.position.clone(); at.y = Math.max(at.y, .5);
+    scene.remove(n.m); nades.splice(i,1);
+    fireball(at); burst(at); for (let k=0;k<3;k++) impact(at, 0xff7718);
+    thump(90,30,.5,.8); buzz(1,200); botHear(at, 60);
+    for (const b of bots){
+      const c = b.root.position.clone(); c.y = 1.1;
+      const d = c.distanceTo(at);
+      if (b.dead || d > 6 || !visible(at, c)) continue;
+      damageNumber(c, 140*(1-d/7), false); hurtBot(b, 140*(1-d/7), true);
+    }
+    if (lobby) for (const [id,a] of lobby.people){
+      const d = a.body.userData.torso.position.distanceTo(at);
+      if (!a.down && d < 6) strike(id, 90*(1-d/7));
+    }
+  }
+}
+addEventListener('keydown', ev => { if (ev.code === 'KeyG' && ev.target.tagName !== 'INPUT' && !ev.repeat) throwNade(); });
+
+// радар: красные точки — боты, зелёные — аптечки
+const radar = document.body.appendChild(document.createElement('canvas'));
+radar.width = radar.height = 120;
+radar.style.cssText = 'position:fixed;left:8px;top:calc(8px + env(safe-area-inset-top,0px));width:110px;height:110px;pointer-events:none;z-index:2';
+setInterval(() => {
+  radar.hidden = open || inRoom();
+  if (radar.hidden) return;
+  const g = radar.getContext('2d'), p = head(), f = camera.getWorldDirection(V()), a = Math.atan2(f.x, -f.z);
+  g.clearRect(0,0,120,120);
+  g.fillStyle = 'rgba(10,18,32,.6)'; g.beginPath(); g.arc(60,60,58,0,7); g.fill();
+  const dot = (pos, color) => {
+    const x = pos.x-p.x, z = pos.z-p.z;
+    if (Math.hypot(x,z) > 30) return;
+    g.fillStyle = color; g.beginPath();
+    g.arc(60 + (x*Math.cos(a) + z*Math.sin(a))*1.8, 60 + (z*Math.cos(a) - x*Math.sin(a))*1.8, 4, 0, 7); g.fill();
+  };
+  for (const b of bots) if (!b.dead) dot(b.root.position, '#f87171');
+  for (const l of loot) if (l.type === 'med') dot(l.m.position, '#4ade80');
+  g.fillStyle = '#fff'; g.beginPath(); g.moveTo(60,52); g.lineTo(65,66); g.lineTo(55,66); g.fill();
+}, 100);
+
 function drawHud(){
   const alive = bots.filter(b => !b.dead).length;
   const p = head();
@@ -1329,8 +1466,9 @@ function updateBot(b, dt, p){
   }
   const eye = V(pos.x,1.6,pos.z);
   const hidden = dying > 0 || safe > 0; // мёртвого и только что ожившего игрока не трогаем
+  let prev;
   if ((b.look = (b.look ?? Math.random()*.25) - dt) <= 0){
-    b.look = .25; const prev = b.enemy; b.enemy = null;
+    b.look = .25; prev = b.enemy; b.enemy = null;
     let best = 28;
     if (b.gun) for (const o of [null, ...bots]){
       if (o ? o === b || o.dead : hidden) continue;
@@ -1373,7 +1511,7 @@ let target = null, dist = 28;
       if (Math.hypot(pos.x-ox,pos.z-oz) < d.length()*.5){
         b.stuck = (b.stuck ?? 0) + dt;
         move(pos, d.z, -d.x); // обходим препятствие боком
-        if (b.stuck > 1.5){ b.goal.copy(freeSpot(1)); b.stuck = 0; }
+        if (b.stuck > .5){ b.goal.copy(freeSpot(1)); b.stuck = 0; }
       }
     }
   }
@@ -1518,6 +1656,7 @@ function buildTouch(){
   button('Оружие',side,1,2.2,nextSlot);
   button('Магазин',other,0,2.2,toggleMenu);
   button('Прицел',side,2,1.1,() => ads = !ads);
+  button('Граната',side,2,2.2,throwNade);
 }
 const fingers = new Map();
 touch.onpointerdown = e => {
@@ -2019,6 +2158,8 @@ renderer.setAnimationLoop(() => {
   }
   for (const c of chests) if (c.open){ c.open = Math.min(1, c.open + dt*2); c.lid.rotation.x = -c.open*1.9; }
   animateFx(dt);
+  updateNades(dt);
+  updateJuice(dt);
   for (let i=fx.length-1;i>=0;i--) if ((fx[i].life -= dt) <= 0){
     for (const o of fx[i].objs){ scene.remove(o); if (o.isLine){ o.geometry.dispose(); o.material.dispose(); } else o.material.dispose(); }
     fx.splice(i,1);
@@ -2050,7 +2191,12 @@ renderer.setAnimationLoop(() => {
   if (tipEl.textContent !== tip) tipEl.textContent = tip;
   drawHud();
   updateSight();
+  const roll = !renderer.xr.isPresenting && shake > 0 ? shake*.04 : 0, tilt = camera.rotation.z; // в VR камеру не трясём
+  if (roll) camera.rotation.z += Math.sin(clock.elapsedTime*55)*roll;
+  renderer.domElement.style.filter = gfx === 2 ? 'saturate(1.2) contrast(1.06)' : '';
+  hud.position.y = !renderer.xr.isPresenting && !touch.hidden && innerHeight > innerWidth ? .37 : -.3;
   renderer.render(scene, camera);
+  camera.rotation.z = tilt;
 });
 
 // АККАУНТ (Firebase): ник закрепляется навсегда, вход по паролю
@@ -2283,7 +2429,10 @@ function statsText(){
 function onKill(){
   const now = performance.now(); streak = now - lastKill < 6000 ? streak + 1 : 1; lastKill = now;
   stats.kills++; saveStats();
-  toast(streak > 1 ? '🔥 Серия x' + streak + '!' : '💥 Убийство! +100');
+  me.hp = Math.min(100, me.hp + 20); // награда за убийство
+  const title = ['💥 Убийство!','🔥 Двойное убийство!','⚡ Тройное убийство!','☠️ МЯСОРУБКА!','👑 ЛЕГЕНДА!'][Math.min(streak,5)-1];
+  toast(title + ' +20 HP');
+  for (let i=0;i<Math.min(streak,5);i++) setTimeout(() => beep(600 + i*200, .12), i*90); // фанфара
 }
 function onWin(){ stats.wins++; saveStats(); toast('🏆 Победа!'); }
 const hurtFx = document.body.appendChild(document.createElement('div')); hurtFx.id = 'hurt';

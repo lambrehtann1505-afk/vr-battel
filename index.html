@@ -122,7 +122,7 @@ renderer.xr.enabled = true;
 const vrBtn = VRButton.createButton(renderer, {optionalFeatures:['hand-tracking']});
 document.body.append(renderer.domElement, vrBtn);
 Promise.resolve(navigator.xr?.isSessionSupported('immersive-vr')).then(ok => { if (!ok) vrBtn.hidden = true; }).catch(() => {});
-const DEF = {vrsmooth:1,mode:'auto',sens:1,tsens:1,inv:0,hand:'right',size:1,moveHand:'left',turn:30,gfx:1,fov:75,grass:1,weather:1,volume:100,vibro:1,hud:1,cross:'#ffffff',laser:0,csize:18,fps:0,map:0,bots:7,diff:1,zone:.35,keys:{}};
+const DEF = {vrsmooth:1,mode:'auto',sens:1,tsens:1,inv:0,hand:'right',size:1,moveHand:'left',turn:30,gfx:1,fov:75,grass:1,weather:1,volume:100,vibro:1,hud:1,touch:{},vr:{},cross:'#ffffff',laser:0,csize:18,fps:0,map:0,bots:7,diff:1,zone:.35,keys:{}};
 let cfg = {...DEF};
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('br-cfg'))); } catch {}
 let gfx = cfg.gfx, hq = gfx === 2; // 0 низкая, 1 средняя, 2 высокая
@@ -580,8 +580,18 @@ function buildGun(type){
       box(.008,.04,.2,0xd8dde5,0,-.075,-.2,m); box(.008,.025,.05,0xd8dde5,0,-.068,-.32,m);
     }
     if (type === 'axe'){
-      box(.035,.04,.5,0x7a4f25,0,-.075,-.18,m); box(.042,.048,.1,dark,0,-.075,.02,m); // рукоять
-      box(.045,.09,.1,0x555b63,0,-.06,-.41,m); box(.016,.14,.11,0xd8dde5,0,.04,-.41,m); box(.008,.025,.13,0xf4f7fa,0,.12,-.41,m); // голова и лезвие
+      const a = group(); a.position.set(0,-.075,0); a.rotation.x = .55; // топор поднят
+      box(.032,.042,.54,0x8a5a2b,0,0,-.21,a); box(.04,.052,.11,dark,0,0,.02,a); // рукоять и обмотка
+      const part = (color, depth, draw) => { // плоский профиль с толщиной
+        const sh = new THREE.Shape(); draw(sh);
+        const x = new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth, bevelEnabled:false}), mat(color));
+        x.geometry.translate(0,0,-depth/2); x.geometry.rotateY(Math.PI/2); a.add(x);
+      };
+      part(0x6b7078, .028, sh => { // голова: обух сверху, широкое лезвие снизу
+        sh.moveTo(.38,.045); sh.lineTo(.47,.045); sh.lineTo(.47,-.035); sh.quadraticCurveTo(.48,-.09,.52,-.13);
+        sh.quadraticCurveTo(.43,-.175,.32,-.13); sh.quadraticCurveTo(.38,-.08,.38,-.035);
+      });
+      part(0xe8edf5, .032, sh => { sh.moveTo(.52,-.13); sh.quadraticCurveTo(.43,-.175,.32,-.13); sh.quadraticCurveTo(.43,-.145,.52,-.13); }); // кромка
     }
     shell.visible = false; return m;
   }
@@ -909,9 +919,10 @@ function visible(a,b){
 function hurtBot(bot, dmg, mine){
   if (bot.dead) return;
   bot.hp -= dmg;
+  if (mine && bot.hp > 0){ const h = head(); (bot.heard ??= V(0,0,0)).set(h.x,0,h.z); bot.wait = 0; } // ранили: идёт на стрелка
   if (bot.hp > 0) return;
   bot.dead = .001;
-  bloodStain(bot.root.position);
+  if (!bot.clean) bloodStain(bot.root.position);
   if (mine){
     money += 100; beep(1000,.25); onKill();
     const away = bot.root.position.clone().sub(head()); away.y = 0; away.normalize().multiplyScalar(3.5);
@@ -961,12 +972,89 @@ function toMain(){
   if (me.main) setSlot(3);
   else { me.store[me.gun] = {ammo:me.ammo, reserve:me.reserve}; me.slot = 3; me.gun = null; me.reload = 0; }
 }
+// отрубленные детали: как у игрушки-конструктора, без крови
+let limbs = [], held = null;
+function chop(bot, point){
+  const free = [...bot.arms, ...bot.legs].filter(l => l.visible);
+  if (!free.length) return;
+  const low = point.y < .9 ? free.filter(l => bot.legs.includes(l)) : [];
+  const list = low.length ? low : free, l = list[Math.random()*list.length|0];
+  bot.root.updateMatrixWorld(true);
+  const copy = l.clone(), m = new THREE.Group();
+  l.getWorldPosition(m.position); m.position.y -= .4;
+  l.getWorldQuaternion(m.quaternion); copy.position.set(0,.4,0); copy.quaternion.identity(); m.add(copy);
+  l.visible = false;
+  l.traverse(o => { const i = bot.parts.indexOf(o); if (i >= 0) bot.parts.splice(i,1); });
+  if (l === bot.arms[1]){ bot.noArm = true; if (bot.gun){ drop(bot.gun, bot.root.position); bot.gun = null; } }
+  scene.add(m); limbs.push({m, v:V(rnd(-1.5,1.5),3,rnd(-1.5,1.5)), fly:true});
+  burst(point); beep(500,.1);
+}
+function useLimb(){
+  if (paused() || inRoom() || dying > 0 || over) return;
+  if (held){ // бросок
+    const dir = V(0,0,-1).transformDirection(camera.matrixWorld);
+    scene.add(held.m); held.m.scale.setScalar(1); held.m.position.copy(head()).addScaledVector(dir,.6);
+    held.v = dir.multiplyScalar(10).add(V(0,2.5,0)); held.fly = held.thrown = true;
+    limbs.push(held); held = null; return;
+  }
+  const p = head(), near = l => Math.hypot(l.m.position.x-p.x, l.m.position.z-p.z);
+  const best = limbs.filter(l => near(l) < 2.5).sort((a,b) => near(a)-near(b))[0];
+  if (!best) return toast('Рядом нет деталей');
+  limbs.splice(limbs.indexOf(best),1); held = best;
+  camera.add(best.m); best.m.position.set(-.3,-.3,-.7); best.m.rotation.set(-1,0,.5); best.m.scale.setScalar(.6);
+}
+addEventListener('keydown', ev => { if (ev.target.tagName === 'INPUT' || ev.repeat || waiting) return; const k = alias(ev.code); if (k === 'KeyF') useLimb(); if (k === 'KeyV') spin(); });
+function updateLimbs(dt){
+  for (const l of limbs){
+    if (!l.fly) continue;
+    const q = l.m.position;
+    l.v.y -= 9.8*dt; q.addScaledVector(l.v, dt); l.m.rotation.x += dt*8;
+    if (l.thrown){
+      const bot = bots.find(b => !b.dead && Math.hypot(b.root.position.x-q.x, b.root.position.z-q.z) < .5 && q.y < 2);
+      if (bot){ hurtBot(bot, 25, true); hitMarker(); l.thrown = false; l.v.multiplyScalar(-.2); }
+    }
+    if (q.y < .12){ q.y = .12; l.fly = l.thrown = false; l.m.rotation.set(Math.PI/2, 0, rnd(0,6)); }
+  }
+}
+function clearLimbs(){
+  stopSpin();
+  limbs.forEach(l => scene.remove(l.m)); limbs = [];
+  if (held){ camera.remove(held.m); held = null; }
+}
+
+let spinT = 0, spinAt = 0, spinHit = 0, spinA = 0, spinAxe = null;
+function spin(){
+  if (paused() || inRoom() || dying > 0 || over || spinT > 0) return;
+  if (me.gun !== 'axe') return toast('Нужен топор');
+  const wait = spinAt - performance.now();
+  if (wait > 0) return toast('Вихрь через ' + Math.ceil(wait/1000) + ' с');
+  spinT = 3; spinAt = performance.now() + 10000;
+  spinAxe = gunModel('axe'); spinAxe.scale.setScalar(1.8); scene.add(spinAxe);
+}
+function stopSpin(){ if (spinAxe){ scene.remove(spinAxe); spinAxe = null; weapon3d.visible = true; } spinT = 0; }
+function updateSpin(dt){
+  if (!spinAxe) return;
+  if ((spinT -= dt) <= 0 || dying > 0 || over || me.gun !== 'axe') return stopSpin();
+  const p = head(), c = Math.cos(spinA += 14*dt), n = Math.sin(spinA);
+  weapon3d.visible = false;
+  spinAxe.position.set(p.x + c*.8, p.y - .5, p.z + n*.8); spinAxe.rotation.y = Math.atan2(-c,-n);
+  if ((spinHit -= dt) > 0) return;
+  spinHit = .4; puff(.14,.4,'lowpass',900,{end:200});
+  for (const b of bots){
+    const q = b.root.position;
+    if (b.dead || Math.hypot(q.x-p.x, q.z-p.z) > 2.4 || !visible(p, V(q.x,1.3,q.z))) continue;
+    b.clean = true; chop(b, V(q.x,1.2,q.z)); hurtBot(b, 45, true); hitMarker();
+  }
+}
+
 function melee(point){
   if (me.cd > 0 || dying || over) return;
   const g = GUNS[me.gun];
   const bot = bots.find(b => !b.dead && Math.hypot(b.root.position.x-point.x, b.root.position.z-point.z) < .55 && point.y > .2 && point.y < 2.1 && visible(head(),V(b.root.position.x,1.3,b.root.position.z)));
   if (!bot) return;
-  me.cd = g.rate; impact(point, 0xaa2222); puff(.14,.5,'lowpass',900,{end:200}); thump(120,50,.1,.4); buzz(1,90);
+  const blade = me.gun === 'knife' || me.gun === 'axe';
+  me.cd = g.rate; impact(point, blade ? 0xffdd55 : 0xaa2222);
+  if (blade){ bot.clean = true; chop(bot, point); } puff(.14,.5,'lowpass',900,{end:200}); thump(120,50,.1,.4); buzz(1,90);
   hurtBot(bot, g.dmg, true);
 }
 function swings(dt){ // удар взмахом руки
@@ -1110,7 +1198,7 @@ function updateNades(dt){
     }
   }
 }
-addEventListener('keydown', ev => { if (ev.code === 'KeyG' && ev.target.tagName !== 'INPUT' && !ev.repeat) throwNade(); });
+addEventListener('keydown', ev => { if (ev.target.tagName !== 'INPUT' && !ev.repeat && !waiting && alias(ev.code) === 'KeyG') throwNade(); });
 
 // радар: красные точки — боты, зелёные — аптечки
 const radar = document.body.appendChild(document.createElement('canvas'));
@@ -1164,7 +1252,7 @@ function reset(){
   bits.forEach(b => scene.remove(b.m)); bits = [];
   chests.forEach(c => scene.remove(c.g)); chests = [];
   bots.forEach(b => { b.parts.forEach(m => m.geometry.dispose()); scene.remove(b.root); });
-  loot.forEach(l => scene.remove(l.m));
+  clearLimbs(); loot.forEach(l => scene.remove(l.m));
   loot = [];
   if (weapon3d){ weapon3d.removeFromParent(); weapon3d = null; }
   me = {hp:100, gun:'fists', slot:0, main:null, ammo:0, reserve:0, cd:0, reload:0, store:{mini:{ammo:15, reserve:90}}};
@@ -1438,6 +1526,15 @@ addEventListener('resize', () => {
 
 function jump(){ if (!jumpY && !dying && !menu.visible) jumpV = 3.6; }
 let crouch = false, crouchHeld = false, turned = false, swapped = false, stride = 0;
+const VRB = {none:'Нет',rA:'A',rB:'B',rUp:'Правый стик вверх',rDown:'Правый стик вниз',rStick:'Нажать правый стик',lY:'Y',lStick:'Нажать левый стик'};
+const VRA = {reload:['Перезарядка','rA'],menu:['Магазин','rB'],jump:['Прыжок','rUp'],next:['Смена оружия','rDown'],crouch:['Присесть','lStick'],spin:['Вихрь','lY'],limb:['Деталь','rStick'],nade:['Граната','none'],take:['Взять','none']};
+function vrButtons(c, pad){
+  const down = i => !!pad.buttons[i]?.pressed, y = pad.axes[3] ?? 0, free = c.userData.source.handedness !== cfg.moveHand;
+  const now = c.userData.source.handedness === 'left' ? {lY:down(5), lStick:down(3)} : {rA:down(4), rB:down(5), rStick:down(3), rUp:free && y < -.8, rDown:free && y > .8};
+  const was = c.userData.was ?? {}; c.userData.was = now;
+  const run = {reload, menu:toggleMenu, jump, next:nextSlot, crouch:() => crouch = !crouch, spin, limb:useLimb, nade:throwNade, take:pickup};
+  for (const [a,[,def]] of Object.entries(VRA)){ const k = cfg.vr[a] ?? def; if (now[k] && !was[k]) run[a](); }
+}
 function controls(dt){
   const vr = renderer.xr.isPresenting;
   let mx = (keys.KeyD?1:0) - (keys.KeyA?1:0);
@@ -1447,11 +1544,9 @@ function controls(dt){
     if (!pad) continue;
     const x = pad.axes[2] ?? 0, y = pad.axes[3] ?? 0;
     if (s.handedness === cfg.moveHand){ if (Math.abs(x) > .15) mx = x; if (Math.abs(y) > .15) mz = y; }
+    vrButtons(c, pad);
     if (s.handedness === 'left'){
-      const press = !!pad.buttons[3]?.pressed; // нажатие на левый стик
-      if (press && !crouchHeld) crouch = !crouch;
-      crouchHeld = press;
-      const xb = !!pad.buttons[4]?.pressed; // X: меню
+      const xb = !!pad.buttons[4]?.pressed; // X: меню всегда
       if (xb && !c.userData.xb) toggleMenu();
       c.userData.xb = xb;
     } else {
@@ -1469,12 +1564,6 @@ function controls(dt){
         rig.rotation.y += a; turned = true;
       }
       if (s.handedness !== cfg.moveHand && Math.abs(x) < .3) turned = false;
-      if (pad.buttons[4]?.pressed) reload();
-      if (pad.buttons[5]?.pressed && !swapped) toggleMenu();
-      if (s.handedness !== cfg.moveHand && y < -.8) jump();
-      if (s.handedness !== cfg.moveHand && y > .8 && !c.userData.down) nextSlot();
-      c.userData.down = y > .8;
-      swapped = !!pad.buttons[5]?.pressed;
     }
   }
   mx += joy.x; mz += joy.y;
@@ -1482,7 +1571,7 @@ function controls(dt){
     const f = camera.getWorldDirection(V()); f.y = 0; f.normalize();
     const d = V(-f.z,0,f.x).multiplyScalar(mx).addScaledVector(f,-mz);
     if (d.length() > 1) d.normalize();
-    d.multiplyScalar((crouch ? 2.2 : 4.5)*dt);
+    d.multiplyScalar((crouch ? 2.2 : 4.5)*(spinT > 0 ? 1.8 : 1)*dt);
     if ((stride += d.length()) > 1.7){ stride = 0; step(); }
     const p = head(), q = p.clone();
     move(q, d.x, d.z);
@@ -1529,7 +1618,7 @@ let target = null, dist = 28;
   if (target) dist = eye.distanceTo(target.p);
   const outside = Math.hypot(pos.x,pos.z) > radius-3;
   if (outside) b.goal.set(0,0,0);
-  else if (!b.gun){
+  else if (!b.gun && !b.noArm){
     const gun = loot.filter(l => l.type !== 'med' && !GUNS[l.type].melee).sort((a,c) => a.m.position.distanceTo(pos) - c.m.position.distanceTo(pos))[0];
     if (gun){
       b.goal.set(gun.m.position.x,0,gun.m.position.z);
@@ -1540,11 +1629,19 @@ let target = null, dist = 28;
   const to = aiming ? target.p : b.goal;
   b.root.rotation.y = Math.atan2(pos.x-to.x, pos.z-to.z); // лицом по -Z
   let walking = false;
+  if (aiming && dist <= 14){ // в бою не стоит: ходит вбок, вблизи отступает
+    if ((b.turn = (b.turn ?? 0) - dt) <= 0){ b.turn = rnd(.6,1.6); b.side = Math.random() < .5 ? -1 : 1; }
+    const d = V(to.x-pos.x,0,to.z-pos.z).normalize();
+    const back = dist < 6 ? -1 : 0, step = [1.2,2,2.8][cfg.diff]*dt;
+    const ox = pos.x, oz = pos.z;
+    move(pos, (-d.z*b.side + d.x*back)*step, (d.x*b.side + d.z*back)*step); walking = true;
+    if (Math.hypot(pos.x-ox,pos.z-oz) < step*.5) b.side *= -1; // упёрся: в другую сторону
+  }
   if (!aiming || dist > 14){
     const d = V(to.x-pos.x,0,to.z-pos.z);
     if (d.length() < 1) b.goal.copy(freeSpot(1, Math.max(5, radius*.6)));
     else {
-      d.normalize().multiplyScalar(2.6*dt);
+      d.normalize().multiplyScalar([2.6,3.2,3.8][cfg.diff]*dt);
       const ox = pos.x, oz = pos.z;
       move(pos, d.x, d.z); walking = true;
       if (Math.hypot(pos.x-ox,pos.z-oz) < d.length()*.5){
@@ -1583,7 +1680,7 @@ let started = false, open = true, waiting = null;
 const paused = () => !!picker || (open && !renderer.xr.isPresenting);
 const inRoom = () => !!lobby && !lobby.match;
 const mode = () => cfg.mode !== 'auto' ? cfg.mode : /OculusBrowser|Pico/i.test(navigator.userAgent) ? 'vr' : navigator.maxTouchPoints ? (Math.min(innerWidth,innerHeight) < 600 ? 'phone' : 'tablet') : 'pc';
-const ACT = {KeyW:'Вперёд',KeyS:'Назад',KeyA:'Влево',KeyD:'Вправо',KeyR:'Перезарядка',KeyE:'Подобрать',KeyC:'Присесть',Space:'Прыжок',KeyQ:'Магазин',KeyM:'Следующая карта'};
+const ACT = {KeyW:'Вперёд',KeyS:'Назад',KeyA:'Влево',KeyD:'Вправо',KeyR:'Перезарядка',KeyE:'Подобрать',KeyC:'Присесть',Space:'Прыжок',KeyF:'Деталь',KeyG:'Граната',KeyV:'Вихрь',KeyQ:'Магазин',KeyM:'Следующая карта'};
 const keyOf = a => cfg.keys[a] ?? a;
 const alias = code => Object.keys(ACT).find(a => keyOf(a) === code) ?? (ACT[code] ? '' : code);
 const save = () => { try { localStorage.setItem('br-cfg', JSON.stringify(cfg)); } catch {} };
@@ -1654,6 +1751,14 @@ el('button','Настройки',box,() => show('set'));
       const b = el('button', keyOf(a).replace('Key',''), el('label',name,box), () => { waiting = a; b.textContent = 'Нажмите клавишу'; });
     }
   }
+  el('h2','Кнопки VR',box);
+  for (const [a,[name,def]] of Object.entries(VRA)){
+    const sel = el('select','',el('label',name,box));
+    for (const [v,t] of Object.entries(VRB)) el('option',t,sel).value = v;
+    sel.value = cfg.vr[a] ?? def; sel.onchange = () => { cfg.vr = {...cfg.vr, [a]:sel.value}; save(); };
+  }
+  el('h2','Кнопки на экране',box);
+  el('button','Двигать и менять размер',box,() => { layout = true; ui.hidden = true; buildTouch(); });
   el('button','Сбросить настройки',box,() => { cfg = {...DEF, keys:{}}; save(); apply(); show('set'); });
 }
 function bind(e){ // назначение клавиши
@@ -1673,11 +1778,21 @@ function play(){
   const vr = $('VRButton');
   if (mode() === 'vr' && vr?.textContent === 'ENTER VR') vr.click();
 }
+let layout = false, picked = null;
+function editBar(){
+  const bar = el('div','Тяните кнопку. Нажмите и меняйте размер. ',touch);
+  bar.style.cssText = 'position:absolute;top:8px;left:8px;right:8px;text-align:center;color:#fff;background:#000c;padding:8px';
+  const resize = k => { if (!picked) return; const o = cfg.touch[picked] ?? {}; cfg.touch = {...cfg.touch, [picked]:{...o, s:Math.min(2, Math.max(.6, (o.s ?? 1)+k))}}; save(); buildTouch(); };
+  for (const [t,fn] of [['Меньше',() => resize(-.1)], ['Больше',() => resize(.1)], ['Сброс',() => { cfg.touch = {}; save(); buildTouch(); }], ['Готово',() => { layout = false; buildTouch(); ui.hidden = false; show('set'); }]]){
+    const b = el('button',t,bar,fn); b.style.cssText = 'position:static;width:auto;height:auto;border-radius:8px;margin:4px;padding:8px 12px';
+    b.onpointerdown = e => e.stopPropagation();
+  }
+}
 function buildTouch(){
-  const on = !open && (mode() === 'phone' || mode() === 'tablet');
-  touch.hidden = !on; $('pause').hidden = open; touch.innerHTML = ''; joy.x = joy.y = 0;
+  const on = layout || !open && (mode() === 'phone' || mode() === 'tablet');
+  touch.hidden = !on; $('pause').hidden = open || layout; touch.innerHTML = ''; joy.x = joy.y = 0;
   if (!on) return;
-  const size = (mode() === 'tablet' ? 84 : 62)*cfg.size;
+  const size = (mode() === 'phone' ? 62 : 84)*cfg.size;
   touch.style.setProperty('--b', size+'px');
   const side = cfg.hand, other = side === 'right' ? 'left' : 'right';
   const button = (text, at, x, y, down) => {
@@ -1685,8 +1800,22 @@ function buildTouch(){
     b.style[at] = 12+x*size*1.12+'px'; b.style.bottom = 24+y*size*1.12+'px';
     b.onpointerdown = e => { e.stopPropagation(); b.setPointerCapture(e.pointerId); down(); };
     b.onpointerup = b.onpointercancel = () => { if (text === 'Огонь') mouse = false; };
+    const o = cfg.touch[text] ?? {};
+    if (o.s){ b.style.width = b.style.height = size*o.s+'px'; b.style.fontSize = size*o.s/5+'px'; }
+    if (o.x !== undefined){ b.style.left = o.x*innerWidth+'px'; b.style.right = 'auto'; b.style.bottom = o.y*innerHeight+'px'; }
+    if (!layout) return;
+    if (picked === text) b.style.borderColor = '#ff0';
+    let from = null;
+    b.onpointerdown = e => { e.stopPropagation(); b.setPointerCapture(e.pointerId); picked = text; const r = b.getBoundingClientRect(); from = [e.clientX-r.left, r.bottom-e.clientY]; b.style.borderColor = '#ff0'; };
+    b.onpointermove = e => {
+      if (!from) return;
+      const x = Math.max(0, Math.min(innerWidth-b.offsetWidth, e.clientX-from[0])), y = Math.max(0, Math.min(innerHeight-b.offsetHeight, innerHeight-e.clientY-from[1]));
+      b.style.left = x+'px'; b.style.right = 'auto'; b.style.bottom = y+'px';
+      cfg.touch = {...cfg.touch, [text]:{...cfg.touch[text], x:x/innerWidth, y:y/innerHeight}};
+    };
+    b.onpointerup = b.onpointercancel = () => { from = null; save(); };
   };
-  if (inRoom()) return;
+  if (layout) editBar(); else if (inRoom()) return;
   button('Огонь',side,0,.6,() => { if (!menu.visible){ mouse = true; fire(); } });
   button('Прыжок',side,1,0,jump);
   button('Присесть',side,2,0,() => crouch = !crouch);
@@ -1696,6 +1825,8 @@ function buildTouch(){
   button('Магазин',other,0,2.2,toggleMenu);
   button('Прицел',side,2,1.1,() => ads = !ads);
   button('Граната',side,2,2.2,throwNade);
+  button('Деталь',side,2,3.3,useLimb);
+  button('Вихрь',side,0,2.8,spin);
 }
 const fingers = new Map();
 touch.onpointerdown = e => {
@@ -2051,7 +2182,7 @@ if (host) el('button','Игроки команды',chat,openTeam);
 el('button','Выйти',chat,() => location.reload());
   try { lobby.stream = await Promise.race([navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true}}), new Promise((_,no) => setTimeout(no, 8000))]); lobby.mic = true; lobby.stream.getAudioTracks()[0].enabled = lobby.voice; }
   catch { const ac = new AudioContext(); lobby.stream = ac.createMediaStreamDestination().stream; mic.textContent = 'Нет доступа к микрофону'; }
-  const peer = lobby.peer = host ? new Peer(id) : new Peer();
+  const peer = lobby.peer = new Peer(host ? id : 'br-guest-' + Math.random().toString(36).slice(2,12)); // свой ID: не запрашиваем его у сервера
   peer.on('error', e => {
     const text = e.type === 'peer-unavailable' ? 'Лобби с таким кодом не найдено' : 'Ошибка связи: '+e.type;
     say('', text);
@@ -2151,7 +2282,7 @@ function updateSight(){
     if (Math.abs(camera.fov-want) > .05){ camera.fov += (want-camera.fov)*.25; camera.updateProjectionMatrix(); }
   }
   if (!weapon3d) return;
-  weapon3d.visible = !full;
+  weapon3d.visible = !full && !spinAxe;
   if (aiming && !full){ weapon3d.position.x = 0; weapon3d.position.y = -.09; }
   if (!vr || zoom < 3 || !zoom || !gfx || dying){ lens.removeFromParent(); return; }
   if (lens.parent !== weapon3d) weapon3d.add(lens);
@@ -2224,7 +2355,7 @@ renderer.setAnimationLoop(() => {
   }
   for (const c of chests) if (c.open){ c.open = Math.min(1, c.open + dt*2); c.lid.rotation.x = -c.open*1.9; }
   animateFx(dt);
-  updateNades(dt);
+  updateNades(dt); updateLimbs(dt); updateSpin(dt);
   updateJuice(dt);
   for (let i=fx.length-1;i>=0;i--) if ((fx[i].life -= dt) <= 0){
     for (const o of fx[i].objs){ scene.remove(o); if (o.isLine){ o.geometry.dispose(); o.material.dispose(); } else o.material.dispose(); }

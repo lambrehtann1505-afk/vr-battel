@@ -30,7 +30,9 @@ body.novr #VRButton{display:none!important}
 #chat input,#ui input{font:inherit;padding:10px;background:#000a;color:#fff;border:2px solid #37f;min-width:0}
 #chat button{font:inherit;padding:10px;margin:4px 4px 0 0;background:#16294d;color:#fff;border:2px solid #37f}
 #log{max-height:28vh;overflow:auto;margin:6px 0;overflow-wrap:anywhere}
-#scope{position:fixed;inset:0;z-index:5;pointer-events:none;background:linear-gradient(#000,#000) center/76vmin 2px no-repeat,linear-gradient(#000,#000) center/2px 76vmin no-repeat,radial-gradient(circle,#f22 2px,transparent 3px,transparent 38vmin,#000 38.5vmin)}
+#scope{position:fixed;inset:0;z-index:5;pointer-events:none;overflow:hidden}
+#scope svg{width:100%;height:100%}
+#scope i{position:absolute;left:50%;top:50%;width:84vmin;height:84vmin;translate:-50% -50%;border-radius:50%;border:2vmin solid #111;box-sizing:border-box;box-shadow:0 0 0 200vmax #000,inset 0 0 7vmin #000}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Russo+One&display=swap">
 <script type="importmap">
@@ -341,6 +343,34 @@ function buildMetro(M){
   for (let z=-32;z<=32;z+=16) for (const x of [-23,23]) solid(.8,5.5,10,side,x,z);
   for (const [x,z] of [[-32,-12],[32,12],[-32,22],[32,-24],[0,-38],[0,36]]) solid(12,5.5,.8,side,x,z);
 }
+// детали карт: склеиваются вместе с миром, поэтому почти не влияют на FPS
+function upgrade(M){
+  const b = (w,h,d,c,x,y,z) => box(w,h,d,c,x,y,z,world);
+  if (M.trees !== 'metro'){
+    b(5,.02,HALF*2,0x7d6a4c,0,.01,0); b(HALF*2,.02,5,0x7d6a4c,0,.012,0); // дороги
+    for (let z=-32;z<=32;z+=16) for (const x of [-3.2,3.2]){ b(.15,3.2,.15,0x2b2f33,x,1.6,z); b(.45,.25,.45,0xffe2a0,x,3.3,z); }
+    const crate = texture('#8a6638','brick',1,1);
+    for (let i=0;i<8;i++){ const p = freeSpot(2.5); if (Math.hypot(p.x,p.z-20) > 4) solid(2.2,1.2,1.2,crate,p.x,p.z); }
+    return;
+  }
+  for (const x of [-11.6,11.6,-16.4,16.4]) b(.35,.04,HALF*2,0xe0b21c,x,.03,0); // жёлтые линии у путей
+  for (let z=-30;z<=30;z+=10){ b(HALF*2,.35,.5,0x3a3f44,0,5.42,z); for (const x of [-6,6]) b(1.7,.3,1.7,0x556068,x,5.1,z+5); }
+  for (let z=-35;z<=35;z+=10) for (const x of [-6,6]){ b(1.45,.45,1.45,0x3b4248,x,.22,z); b(1.26,.3,1.26,0xb8322a,x,2.6,z); }
+  for (const [x,z] of [[-14,-28],[-14,-6],[14,8],[14,30],[14,-22]]){ // окна, двери, колёса поездов
+    for (const s of [-1.53,1.53]){
+      b(.04,.14,11,0xc9362b,x+s,1.2,z);
+      for (let k=-4;k<=4;k+=2) b(.05,.8,1.3,0xffe7a8,x+s,2.2,z+k);
+      for (const k of [-4.2,-3,3,4.2]) b(.2,.6,.6,0x15171a,x+s,.3,z+k);
+    }
+    for (const e of [-5.53,5.53]) for (const s of [-.8,.8]) b(.35,.25,.05,0xfff4c0,x+s,.9,z+e);
+  }
+  for (const x of [-HALF+.5,HALF-.5]) for (const [y,c] of [[3.8,0x8a4b2a],[4.2,0x222222],[4.5,0x2f6f8f]]) b(.18,.18,HALF*2,c,x,y,0); // трубы
+  for (const z of [-18,2,20]) for (const x of [-9,9]){ b(.5,.12,2.4,0x6b4a2a,x,.55,z); b(.12,.6,2.4,0x6b4a2a,x+Math.sign(x)*.25,.95,z); for (const k of [-1,1]) b(.4,.5,.1,0x222222,x,.25,z+k); }
+  for (const z of [-18,18]){ b(5,.8,.12,0x1d4f9c,0,4.3,z); b(4.4,.12,.14,0xffffff,0,4.3,z); for (const x of [-2,2]) b(.06,.8,.06,0x222222,x,5.1,z); }
+  const bags = texture('#8b8058','brick',2,2);
+  for (const [x,z] of [[0,-14],[0,14],[-22,8],[22,-8]]) solid(3.6,1.2,1,bags,x,z); // укрытия из мешков
+  for (let i=0;i<70;i++){ const p = freeSpot(.5); b(rnd(.15,.6),.03,rnd(.15,.5),i%3 ? 0x2c2b29 : 0x9a9488,p.x,.03,p.z); } // мусор
+}
 function metroRoof(){ // потолок и лампы добавляются после теней, чтобы не затемнять всё
   const roof = texture('#24272a','tile',30,30), dark = new THREE.MeshBasicMaterial({map:roof.map, side:THREE.BackSide});
   roof.dispose();
@@ -474,6 +504,7 @@ function buildMap(){
   }
   for (let i=0;i<0;i++) mesh(new THREE.IcosahedronGeometry(rnd(2,4),0), 0xffffff, rnd(-70,70), rnd(25,35), rnd(-70,70)).scale.y = .35;
   if (M.trees === 'metro') buildMetro(M);
+  upgrade(M);
   world.userData.baked = bake(world, [...solids, ground]);
   // склеиваем стены, ящики и тени; невидимые solids остаются для пуль и обзора
   const extra = world.userData.extra = [];
@@ -524,6 +555,7 @@ const GUNS = {
   mk14:    {name:'MK14', dmg:45, rate:.14, mag:20, spread:.008, pellets:1, len:.75, color:0x8a7a55, time:2.2, kick:1.4, freq:220, auto:true},
   fists:   {name:'Кулаки', melee:true, dmg:35, rate:.45, len:0, kick:1, time:1},
   knife:   {name:'Нож', melee:true, dmg:60, rate:.5, len:.25, kick:1, time:1},
+  axe:     {name:'Топор', melee:true, dmg:100, rate:1, len:.5, kick:1.6, time:1},
   mini:    {name:'Мини-пистолет', dmg:14, rate:.2, mag:15, spread:.02, pellets:1, len:.13, color:0x55585e, time:.9, kick:.6, freq:700}
 };
 const gunCache = {};
@@ -546,6 +578,10 @@ function buildGun(type){
     if (type === 'knife'){
       box(.03,.035,.12,0x3a2a1a,0,-.075,-.02,m); box(.04,.08,.02,dark,0,-.075,-.09,m);
       box(.008,.04,.2,0xd8dde5,0,-.075,-.2,m); box(.008,.025,.05,0xd8dde5,0,-.068,-.32,m);
+    }
+    if (type === 'axe'){
+      box(.035,.04,.5,0x7a4f25,0,-.075,-.18,m); box(.042,.048,.1,dark,0,-.075,.02,m); // рукоять
+      box(.045,.09,.1,0x555b63,0,-.06,-.41,m); box(.016,.14,.11,0xd8dde5,0,.04,-.41,m); box(.008,.025,.13,0xf4f7fa,0,.12,-.41,m); // голова и лезвие
     }
     shell.visible = false; return m;
   }
@@ -908,7 +944,7 @@ const SLOTS = ['fists','knife','mini','main'];
 function setSlot(n){
   if (inRoom()) return;
   if (dying || over) return;
-  const type = SLOTS[n] === 'main' ? me.main : SLOTS[n];
+  const type = SLOTS[n] === 'main' ? me.main : n === 1 ? me.blade ?? 'knife' : SLOTS[n];
   if (!type || type === me.gun) return;
   if (me.gun) me.store[me.gun] = {ammo:me.ammo, reserve:me.reserve};
   const st = me.store[type] ?? {ammo:0, reserve:0};
@@ -939,7 +975,7 @@ function swings(dt){ // удар взмахом руки
     c.userData.last = c.position.clone();
     const right = c.userData.source?.handedness === 'right';
     if (renderer.xr.isPresenting && !menu.visible && GUNS[me.gun]?.melee && speed > 1.6 && (right || me.gun === 'fists'))
-      melee(c.localToWorld(V(0,0,me.gun === 'knife' ? -.3 : -.08)));
+      melee(c.localToWorld(V(0,0,me.gun === 'axe' ? -.45 : me.gun === 'knife' ? -.3 : -.08)));
   }
 }
 function pickup(){
@@ -955,7 +991,9 @@ function pickup(){
   }
   if (!best || over) return;
   const g = GUNS[best.type];
-  take(best); toMain();
+  take(best);
+  if (g.melee){ me.blade = best.type; setSlot(1); beep(900,.12); return; } // топор встаёт вместо ножа
+  toMain();
   if (me.gun === best.type) me.reserve += g.mag*2;
   else {
     if (me.gun) drop(me.gun, p.clone().add(V(rnd(-2,2),0,rnd(-2,2))));
@@ -985,8 +1023,8 @@ function fire(){
     const dir = V(0,0,-1).transformDirection((vr ? weapon3d : camera).matrixWorld);
     me.cd = 0;
     for (const d of (vr ? [.3,.6] : [.8,1.3,1.8])) melee(from.clone().addScaledVector(dir,d).setY(1.2));
-    me.cd = Math.max(me.cd, .3);
-    if (lobby) for (const [id,a] of lobby.people) if (!a.down && a.body.userData.torso.position.distanceTo(from.clone().addScaledVector(dir,1)) < 1) strike(id,25);
+    me.cd = Math.max(me.cd, me.gun === 'axe' ? .8 : .3);
+    if (lobby) for (const [id,a] of lobby.people) if (!a.down && a.body.userData.torso.position.distanceTo(from.clone().addScaledVector(dir,1)) < 1) strike(id, me.gun === 'axe' ? 90 : 25);
     return;
   }
   if (!me.ammo){ reload(); return; }
@@ -1142,6 +1180,7 @@ function reset(){
   drop('pistol', V(0,0,17)); drop('rifle', V(2,0,17)); drop('mk14', V(-2,0,17));
   for (let i=0;i<30;i++) drop(types[i%3], freeSpot(1));
   for (let i=0;i<10;i++) drop('med', freeSpot(1));
+  drop('axe', V(4,0,17)); for (let i=0;i<6;i++) drop('axe', freeSpot(1));
   for (let i=0;i<6;i++) makeChest(freeSpot(1.2));
   makeChest(V(-3,0,16));
 }
@@ -1491,7 +1530,7 @@ let target = null, dist = 28;
   const outside = Math.hypot(pos.x,pos.z) > radius-3;
   if (outside) b.goal.set(0,0,0);
   else if (!b.gun){
-    const gun = loot.filter(l => l.type !== 'med').sort((a,c) => a.m.position.distanceTo(pos) - c.m.position.distanceTo(pos))[0];
+    const gun = loot.filter(l => l.type !== 'med' && !GUNS[l.type].melee).sort((a,c) => a.m.position.distanceTo(pos) - c.m.position.distanceTo(pos))[0];
     if (gun){
       b.goal.set(gun.m.position.x,0,gun.m.position.z);
       if (Math.hypot(pos.x-b.goal.x, pos.z-b.goal.z) < 1.3){ arm(b,gun.type); take(gun); }
@@ -1946,7 +1985,7 @@ function link(conn){
   conn.on('close', () => {
     lobby.conns.delete(conn.peer);
     if (lobby.host){ send({t:'bye', id:conn.peer}); drop_(conn.peer); }
-    else say('', 'Связь с хозяином потеряна');
+    else joinFailed('Связь с хозяином потеряна');
   });
 }
 const hear = call => call.on('stream', st => {
@@ -2010,19 +2049,33 @@ async function enterLobby(name, code, host){
 el('button','Общая комната',chat,openHall);
 if (host) el('button','Игроки команды',chat,openTeam);
 el('button','Выйти',chat,() => location.reload());
-  try { lobby.stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true}}); lobby.mic = true; lobby.stream.getAudioTracks()[0].enabled = lobby.voice; }
+  try { lobby.stream = await Promise.race([navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true}}), new Promise((_,no) => setTimeout(no, 8000))]); lobby.mic = true; lobby.stream.getAudioTracks()[0].enabled = lobby.voice; }
   catch { const ac = new AudioContext(); lobby.stream = ac.createMediaStreamDestination().stream; mic.textContent = 'Нет доступа к микрофону'; }
   const peer = lobby.peer = host ? new Peer(id) : new Peer();
-  peer.on('error', e => say('', e.type === 'peer-unavailable' ? 'Лобби с таким кодом не найдено' : 'Ошибка связи: '+e.type));
+  peer.on('error', e => {
+    const text = e.type === 'peer-unavailable' ? 'Лобби с таким кодом не найдено' : 'Ошибка связи: '+e.type;
+    say('', text);
+    if (!host && ![...lobby.conns.values()].some(c => c.open)) joinFailed(text);
+  });
+  peer.on('disconnected', () => setTimeout(() => { if (!peer.destroyed && peer.disconnected) peer.reconnect(); }, 1000));
   peer.on('call', c => { c.answer(lobby.stream); hear(c); });
   peer.on('connection', c => {
     if (!lobby.host) return c.close();
-    link(c); c.on('open', () => { c.send({t:'peers', ids:[...lobby.conns.keys()].filter(k => k !== c.peer)}); if (lobby.match) c.send(lobby.match); });
+    link(c); c.on('open', () => { if (!lobby.teams[c.peer]) setTeam(c.peer, teamCount('blue') > teamCount('red') ? 'red' : 'blue'); c.send({t:'peers', ids:[...lobby.conns.keys()].filter(k => k !== c.peer)}); if (lobby.match) c.send(lobby.match); });
   });
-  peer.on('open', () => {
+  peer.once('open', () => {
     if (host) return say('', 'Отправьте код друзьям: '+code);
-    link(peer.connect(id)); call(id);
+    const conn = peer.connect(id, {reliable:true}); link(conn); call(id);
+    setTimeout(() => { if (!conn.open) joinFailed('Друг не отвечает. Проверьте код и что он ещё в лобби.'); }, 12000);
   });
+}
+function joinFailed(text){
+  if (!lobby || lobby.host || lobby.failed) return;
+  lobby.failed = true; document.exitPointerLock?.();
+  const card = panel('Вы не в команде друга');
+  el('div', text, card);
+  el('button','Повторить',card,() => { sessionStorage.setItem('br-join', lobby.code); location.reload(); });
+  el('button','В меню',card,() => location.reload());
 }
 function lobbyClick(c){
   c.updateWorldMatrix(true,false);
@@ -2068,7 +2121,17 @@ function lobbyFrame(dt){
 
 // прицелы: приближение на экране, настоящая линза в VR
 const DRAW = {pistol:.3, mini:.2, rifle:.5, shotgun:.7, sniper:.9, mk14:.6};
-const ZOOM = {rifle:1.5, mk14:3, sniper:5};
+const ZOOM = {rifle:1.5, mk14:4, sniper:8};
+const svg = body => '<svg viewBox="-50 -50 100 100">'+body+'</svg>';
+const line = (d, c='#000', w=.25) => '<path d="'+d+'" stroke="'+c+'" stroke-width="'+w+'" fill="none"/>';
+const SIGHTS = {
+  // голографический: красное кольцо и точка
+  rifle: svg('<g style="filter:drop-shadow(0 0 1px #f22)"><circle r="5" fill="none" stroke="#ff2b2b" stroke-width=".35"/><circle r=".55" fill="#ff2b2b"/>'+line('M0-6.5V-5M0 5V6.5M-6.5 0H-5M5 0H6.5','#ff2b2b',.35)+'</g>'),
+  // 4x: уголок и метки дальности
+  mk14: '<i></i>'+svg(line('M-42 0H-9M9 0H42M0 8V42','#000',.6)+line('M-3 4L0 0L3 4','#ff2b2b',.6)+line('M-3 9H3M-2.4 14H2.4M-1.8 19H1.8M-1.2 24H1.2')),
+  // 8x: тонкое перекрестие с делениями
+  sniper: '<i></i>'+svg(line('M-42 0H42M0-42V42')+line('M-42 0H-18M18 0H42M0 18V42','#000',1.1)+[-15,-12,-9,-6,-3,3,6,9,12,15].map(n => line('M'+n+' -1V1M-1 '+n+'H1')).join('')+'<circle r=".4" fill="#ff2b2b"/>')
+};
 let ads = false, aiming = false, frame = 0;
 const lensRT = new THREE.WebGLRenderTarget(512,512), lensCam = new THREE.PerspectiveCamera(10,1,.3,200);
 const lens = new THREE.Mesh(new THREE.CircleGeometry(.031,32), new THREE.MeshBasicMaterial({map:lensRT.texture}));
@@ -2078,8 +2141,11 @@ function updateSight(){
   const vr = renderer.xr.isPresenting, zoom = ZOOM[me.gun];
   aiming = ads && !vr && !!zoom && !dying && !over && !open && !menu.visible && me.reload <= 0 && !(me.gun === 'sniper' && me.cd > .3);
   const full = aiming && zoom >= 3;
-  $('scope').hidden = !full;
-  if (full) $('aim').hidden = true;
+  $('scope').hidden = !aiming;
+  if (aiming){
+    if ($('scope').dataset.gun !== me.gun){ $('scope').dataset.gun = me.gun; $('scope').innerHTML = SIGHTS[me.gun]; }
+    $('aim').hidden = true;
+  }
   if (!vr){
     const want = aiming ? 2*THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(cfg.fov)/2)/zoom)) : cfg.fov;
     if (Math.abs(camera.fov-want) > .05){ camera.fov += (want-camera.fov)*.25; camera.updateProjectionMatrix(); }
@@ -2379,15 +2445,11 @@ function teamButtons(parent, pick){
 }
 function setTeam(id, t){
   if (!TEAMS[t] || lobby.teams[id] === t || lobby.match) return;
-  if (teamCount(t, id) > teamCount(t === 'blue' ? 'red' : 'blue', id)){
-    if (id === lobby.peer.id) toast('В этой команде уже больше игроков');
-    else lobby.conns.get(id)?.send({t:'full'});
-    return;
-  }
   lobby.teams[id] = t; paintTeams(); send({t:'teams', teams:lobby.teams});
 }
 function askTeam(t){
   if (lobby.match) return toast('Матч уже идёт');
+  if (!lobby.peer?.open) return toast('Ещё подключаемся…');
   if (lobby.host) setTeam(lobby.peer.id, t); else send({t:'team', team:t});
 }
 function paintTeams(){
@@ -2474,11 +2536,12 @@ function drawLobby(){
   if (lob.hidden) return;
   const players = [[lobby.peer?.id, myNick + ' (вы)'], ...[...lobby.people].map(([id, a]) => [id, a.name])];
   const extra = [...$('chat').querySelectorAll('button')].filter(b => /^(Микрофон|Голос)/.test(b.textContent));
-  const state = JSON.stringify([players, lobby.teams, extra.map(b => b.textContent)]);
+  const online = lobby.host || [...lobby.conns.values()].some(c => c.open);
+  const state = JSON.stringify([online, players, lobby.teams, extra.map(b => b.textContent)]);
   if (state === lobState) return;
   lobState = state; lob.innerHTML = '';
   const box = el('div','',lob);
-  el('div', lobby.host ? '1. Отправьте код другу  2. Выберите команду  3. Начинайте' : 'Выберите команду и ждите начала', box);
+  el('div', lobby.host ? '1. Отправьте код другу  2. Выберите команду  3. Начинайте' : online ? 'Вы у друга. Выберите команду и ждите начала' : '⏳ Подключаемся к другу…', box);
   const code = el('button', lobby.code, box, () => navigator.clipboard?.writeText(lobby.code).then(() => toast('Код скопирован')));
   code.className = 'code';
   const cols = el('div','',box); cols.className = 'two';

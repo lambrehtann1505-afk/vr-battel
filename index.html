@@ -141,7 +141,7 @@ renderer.xr.enabled = true;
 const vrBtn = VRButton.createButton(renderer, {optionalFeatures:['hand-tracking']});
 document.body.append(renderer.domElement, vrBtn);
 Promise.resolve(navigator.xr?.isSessionSupported('immersive-vr')).then(ok => { if (!ok) vrBtn.hidden = true; }).catch(() => {});
-const DEF = {vrsmooth:1,mode:'auto',sens:1,tsens:1,inv:0,hand:'right',size:1,moveHand:'left',turn:30,gfx:1,fov:75,grass:1,weather:1,volume:100,vibro:1,hud:1,touch:{},vr:{},cross:'#ffffff',laser:0,csize:18,fps:0,char:0,wskin:0,map:0,bots:7,diff:1,zone:.35,keys:{}};
+const DEF = {vrsmooth:1,mode:'auto',sens:1,tsens:1,inv:0,hand:'right',size:1,height:1,moveHand:'left',turn:30,gfx:1,fov:75,grass:1,weather:1,volume:100,vibro:1,hud:1,touch:{},vr:{},cross:'#ffffff',laser:0,csize:18,fps:0,char:0,wskin:0,map:0,bots:7,diff:1,zone:.35,keys:{}};
 let cfg = {...DEF};
 // скины: персонаж [название, куртка, штаны, кожа/перчатки] и оружие [название, свечение]
 const CHARS = [['Боец',0x4b5a32,0x252b38,0xd9a07a],['Спецназ',0x1f2937,0x111827,0x222222],['Пустыня',0xb89a62,0x6b5a3a,0x7a5a3a],['Арктика',0xe5edf5,0x94a3b8,0x334155],['Алый',0xb91c1c,0x1c1917,0x111111],['Неон',0x0891b2,0x3b0764,0x22d3ee]];
@@ -390,86 +390,287 @@ function loadCustomMaps(){
   if (cfg.map >= MAPS.length) cfg.map = 0;
 }
 loadCustomMaps();
-function closeEditor(){ document.getElementById('edit')?.remove(); }
-// РЕДАКТОР КАРТ: поле 100 × 100 м, клетка 2 м, рисуем мышью или пальцем
+function closeEditor(){
+  const w = document.getElementById('edit');
+  w?._dispose?.();
+  w?.remove();
+}
+// РЕДАКТОР КАРТ: поле 100 × 100 м. Вид сверху (клетка 2 м) и 3D-просмотр, который вращается мышью
 function openEditor(){
   closeEditor();
-  const ed = {items:[], tool:'wall', rot:0, index:-1, name:'Моя карта'}, S = 5; // 5 пикселей на метр
-  const wrap = document.body.appendChild(document.createElement('div')); wrap.id = 'edit';
-  wrap.style.cssText = 'position:fixed;inset:0;z-index:9000;background:rgba(5,12,28,.97);color:#fff;font:16px sans-serif;overflow:auto;padding:12px;display:flex;flex-direction:column;align-items:center;gap:10px';
-  const cv = document.createElement('canvas'); cv.width = cv.height = 500;
-  cv.style.cssText = 'width:min(500px,94vw);height:auto;touch-action:none;border-radius:10px;cursor:crosshair';
-  const g = cv.getContext('2d');
-  const btn = (text, fn, active) => { const b = document.createElement('button'); b.textContent = text; b.onclick = fn; b.style.cssText = 'font:bold 15px sans-serif;color:#fff;background:' + (active ? '#2563eb' : '#22407a') + ';border:0;border-radius:10px;padding:10px 12px;min-height:40px'; return b; };
-  const row = (...els) => { const d = document.createElement('div'); d.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;justify-content:center'; d.append(...els); return d; };
-  const name = document.createElement('input'); name.maxLength = 20; name.placeholder = 'Название'; name.style.cssText = 'font:16px sans-serif;padding:8px;border-radius:8px;border:0;width:220px';
-  name.oninput = () => ed.name = name.value;
-  const sel = document.createElement('select'); sel.style.cssText = 'font:16px sans-serif;padding:8px;border-radius:8px;max-width:260px';
-  const fill = () => { sel.innerHTML = ''; sel.append(new Option('— новая карта —', '')); savedMaps().forEach((m,i) => sel.append(new Option(m.name, String(i)))); sel.value = ed.index >= 0 ? String(ed.index) : ''; };
-  sel.onchange = () => {
-    const m = savedMaps()[+sel.value];
-    if (!m) Object.assign(ed, {items:[], index:-1, name:'Моя карта'});
-    else Object.assign(ed, {items:m.items.map(i => [...i]), index:+sel.value, name:m.name});
-    name.value = ed.name; draw();
-  };
+  const S = 5, N = 500; // 5 пикселей на метр: поле 100 м = 500 px
+  const TOOLS = [['wall','Стена','1','#9a9a94'],['crate','Ящик','2','#b8864b'],['cover','Укрытие','3','#6d7178'],['pillar','Колонна','4','#e2dccd'],['erase','Ластик','5','#ef4444']];
   const COLOR = {wall:'#9a9a94', crate:'#b8864b', cover:'#6d7178', pillar:'#e2dccd'};
-  const draw = () => {
-    g.fillStyle = '#4f6b38'; g.fillRect(0,0,500,500);
-    g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 1;
-    for (let i = 0; i <= 50; i++){ g.beginPath(); g.moveTo(i*10,0); g.lineTo(i*10,500); g.moveTo(0,i*10); g.lineTo(500,i*10); g.stroke(); }
+  const WORD = {wall:'стен', crate:'ящиков', cover:'укрытий', pillar:'колонн'};
+  const ed = {items:[], tool:'wall', rot:0, index:-1, name:'Моя карта', sym:false, undo:[], redo:[], dirty:false, hover:null, view:'plan'};
+  const near = (x,z) => Math.abs(x) <= 3 && Math.abs(z-20) <= 4; // зона старта, туда ничего не ставим
+  const pts = (x,z) => ed.sym ? [[x,z],[-x,z],[x,-z],[-x,-z]] : [[x,z]];
+  const center = (x,z) => ({cx:(x+HALF)*S, cz:(z+HALF)*S});
+
+  // ---------- оболочка и кнопки ----------
+  const wrap = document.body.appendChild(document.createElement('div')); wrap.id = 'edit';
+  wrap.tabIndex = -1;
+  wrap.style.cssText = 'position:fixed;inset:0;z-index:9000;background:#0b1424;color:#fff;font:15px sans-serif;overflow:auto;display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px;box-sizing:border-box';
+  const btn = (text, fn, on = false) => {
+    const b = document.createElement('button'); b.textContent = text; b.onclick = fn;
+    b.style.cssText = 'font:bold 14px sans-serif;color:#fff;border:0;border-radius:10px;padding:9px 12px;min-height:42px;cursor:pointer;display:inline-flex;align-items:center;background:' + (on ? '#2563eb' : '#22407a') + ';box-shadow:' + (on ? '0 0 0 2px #93c5fd inset' : 'none');
+    return b;
+  };
+  const sw = color => { const s = document.createElement('span'); s.style.cssText = `display:inline-block;width:14px;height:14px;border-radius:4px;background:${color};border:1px solid rgba(0,0,0,.45);margin-right:7px`; return s; };
+  const bar = (...els) => { const d = document.createElement('div'); d.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center'; d.append(...els); return d; };
+  const status = document.createElement('div'); status.style.cssText = 'opacity:.9;font-size:14px;min-height:20px;text-align:center';
+  const name = document.createElement('input'); name.maxLength = 20; name.placeholder = 'Название карты';
+  name.style.cssText = 'font:16px sans-serif;padding:8px 10px;border-radius:8px;border:0;width:200px';
+  const sel = document.createElement('select'); sel.style.cssText = 'font:16px sans-serif;padding:8px;border-radius:8px;max-width:240px';
+  const viewBar = document.createElement('div'), toolBar = document.createElement('div'), actBar = document.createElement('div');
+
+  // ---------- вид сверху ----------
+  const cv = document.createElement('canvas'); cv.width = cv.height = N;
+  cv.style.cssText = 'width:min(96vw,620px);height:auto;touch-action:none;border-radius:10px;cursor:crosshair;border:2px solid #22407a;display:block;box-sizing:border-box';
+  const g = cv.getContext('2d');
+
+  // ---------- 3D-просмотр ----------
+  const box3 = document.createElement('div');
+  box3.style.cssText = 'position:relative;width:min(96vw,620px);height:min(60vh,480px);border-radius:10px;overflow:hidden;border:2px solid #22407a;display:none;touch-action:none;box-sizing:border-box';
+  const r3 = new THREE.WebGLRenderer({antialias:true}); r3.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  r3.domElement.style.cssText = 'width:100%;height:100%;display:block;cursor:grab';
+  const hint3 = document.createElement('div');
+  hint3.style.cssText = 'position:absolute;left:8px;bottom:8px;background:rgba(11,20,36,.7);color:#fff;font:13px sans-serif;padding:5px 9px;border-radius:8px;pointer-events:none';
+  hint3.textContent = 'Тяните мышью — вращать · колесо — приблизить';
+  box3.append(r3.domElement, hint3);
+  const sc = new THREE.Scene(); sc.background = new THREE.Color(0x8ec5ee); sc.fog = new THREE.Fog(0x8ec5ee, 150, 330);
+  const cam3 = new THREE.PerspectiveCamera(45, 1, .5, 500);
+  sc.add(new THREE.HemisphereLight(0xffffff, 0x3d5a2a, 1.5));
+  const sun = new THREE.DirectionalLight(0xfff3d6, 1.6); sun.position.set(60,120,40); sc.add(sun);
+  const gMat = new THREE.MeshLambertMaterial({color:0x5e7f3e});
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(100,100), gMat); ground.rotation.x = -Math.PI/2; sc.add(ground);
+  const grid3 = new THREE.GridHelper(100, 50, 0x1e3a1e, 0x2d4a25); sc.add(grid3);
+  const startMat = new THREE.MeshBasicMaterial({color:0x4ade80, transparent:true, opacity:.35, depthWrite:false});
+  const startZone = new THREE.Mesh(new THREE.PlaneGeometry(6,8), startMat); startZone.rotation.x = -Math.PI/2; startZone.position.set(0,.03,20); sc.add(startZone);
+  const items3 = new THREE.Group(); sc.add(items3);
+  const TMAT = Object.fromEntries(Object.entries(COLOR).map(([t,c]) => [t, new THREE.MeshLambertMaterial({color:c})]));
+  const EDGE = new THREE.LineBasicMaterial({color:0x000000, transparent:true, opacity:.35});
+  const orb = {yaw:.7, pitch:.75, dist:130};
+  const aim = () => { const p = Math.cos(orb.pitch); cam3.position.set(orb.dist*p*Math.sin(orb.yaw), orb.dist*Math.sin(orb.pitch), orb.dist*p*Math.cos(orb.yaw)); cam3.lookAt(0,0,0); };
+  const size3 = () => { const w = box3.clientWidth || 600, h = box3.clientHeight || 420; r3.setSize(w, h, false); cam3.aspect = w / h; cam3.updateProjectionMatrix(); };
+  const render3 = () => { if (ed.view !== '3d') return; aim(); r3.render(sc, cam3); };
+  const rebuild3 = () => {
+    items3.children.forEach(o => o.geometry.dispose());
+    while (items3.children.length) items3.remove(items3.children[0]);
     for (const [t,x,z,r] of ed.items){
-      const T = LAYOUT_TYPES[t], w = (r ? T.d : T.w)*S, d = (r ? T.w : T.d)*S;
-      g.fillStyle = COLOR[t]; g.fillRect((x+HALF)*S - w/2, (z+HALF)*S - d/2, w, d);
+      const T = LAYOUT_TYPES[t]; if (!T) continue;
+      const geo = new THREE.BoxGeometry(r ? T.d : T.w, T.h, r ? T.w : T.d);
+      const m = new THREE.Mesh(geo, TMAT[t]); m.position.set(x, T.h/2, z);
+      const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo), EDGE); e.position.copy(m.position);
+      items3.add(m, e);
     }
-    g.fillStyle = '#4ade80'; g.beginPath(); g.arc(HALF*S, (20+HALF)*S, 7, 0, 7); g.fill(); // старт игрока
   };
-  const near = (x,z) => Math.abs(x) <= 3 && Math.abs(z-20) <= 4; // у старта не ставим
-  const paint = (x,z) => {
-    if (near(x,z) && ed.tool !== 'erase') return;
-    ed.items = ed.items.filter(i => !(i[1] === x && i[2] === z));
-    if (ed.tool !== 'erase') ed.items.push([ed.tool, x, z, ed.tool === 'cover' ? ed.rot : 0]);
-    draw();
+  let drag = null;
+  r3.domElement.addEventListener('pointerdown', e => { drag = {x:e.clientX, y:e.clientY}; r3.domElement.setPointerCapture(e.pointerId); });
+  r3.domElement.addEventListener('pointermove', e => {
+    if (!drag) return;
+    orb.yaw -= (e.clientX - drag.x) * .008;
+    orb.pitch = Math.min(1.5, Math.max(.12, orb.pitch + (e.clientY - drag.y) * .008));
+    drag = {x:e.clientX, y:e.clientY}; render3();
+  });
+  const dragEnd = () => { drag = null; };
+  r3.domElement.addEventListener('pointerup', dragEnd);
+  r3.domElement.addEventListener('pointercancel', dragEnd);
+  r3.domElement.addEventListener('wheel', e => { e.preventDefault(); orb.dist = Math.min(260, Math.max(40, orb.dist * (e.deltaY > 0 ? 1.1 : .9))); render3(); }, {passive:false});
+  const onResize = () => { if (ed.view === '3d'){ size3(); render3(); } };
+  window.addEventListener('resize', onResize);
+  const resetCam = () => { Object.assign(orb, {yaw:.7, pitch:.75, dist:130}); render3(); };
+
+  const hint = document.createElement('div');
+  hint.style.cssText = 'opacity:.75;text-align:center;max-width:620px;font-size:13px;line-height:1.4';
+  hint.textContent = 'Рисуйте мышью или пальцем. Клавиши: 1–5 — инструменты, R — поворот укрытия, S — симметрия, Ctrl+Z / Ctrl+Y — отмена и возврат, V — план или 3D. ПКМ или Shift — стирать. Зелёная зона — старт, там ничего не ставится. «Проверить» сохраняет карту и сразу запускает её офлайн. Сохранённая карта играется с друзьями: хозяин передаёт её всем в лобби.';
+
+  // ---------- данные и отрисовка ----------
+  const info = () => {
+    const cnt = {}; for (const it of ed.items) cnt[it[0]] = (cnt[it[0]] || 0) + 1;
+    const parts = Object.entries(cnt).map(([t,n]) => `${WORD[t]} ${n}`).join(' · ');
+    const cell = ed.hover ? ` · курсор: x ${ed.hover[0]}, z ${ed.hover[1]}` : '';
+    status.textContent = `Всего: ${ed.items.length}${parts ? ' (' + parts + ')' : ''}${ed.dirty ? ' · есть несохранённое' : ''}${cell}`;
   };
+  const pushUndo = before => { ed.undo.push(before); if (ed.undo.length > 80) ed.undo.shift(); ed.redo = []; };
+  const drawItem = (t, x, z, r, alpha) => {
+    const T = LAYOUT_TYPES[t], {cx,cz} = center(x,z), w = (r ? T.d : T.w)*S, d = (r ? T.w : T.d)*S;
+    g.globalAlpha = alpha;
+    g.fillStyle = 'rgba(0,0,0,.32)'; g.fillRect(cx-w/2+2, cz-d/2+3, w, d); // тень
+    g.fillStyle = COLOR[t];
+    if (t === 'pillar'){ g.beginPath(); g.arc(cx, cz, w/2, 0, Math.PI*2); g.fill(); g.strokeStyle = 'rgba(0,0,0,.5)'; g.lineWidth = 1; g.stroke(); }
+    else {
+      g.fillRect(cx-w/2, cz-d/2, w, d);
+      g.strokeStyle = 'rgba(0,0,0,.5)'; g.lineWidth = 1; g.strokeRect(cx-w/2+.5, cz-d/2+.5, w-1, d-1);
+      g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(cx-w/2+1, cz-d/2+1, w-2, Math.max(1, d*.25)); // блик на верхней грани
+    }
+    g.globalAlpha = 1;
+  };
+  const draw = () => {
+    g.fillStyle = '#5a7b3c'; g.fillRect(0,0,N,N);
+    for (let i = 0; i < 10; i++) for (let j = 0; j < 10; j++) if ((i+j) % 2){ g.fillStyle = 'rgba(0,0,0,.05)'; g.fillRect(i*50, j*50, 50, 50); }
+    g.lineWidth = 1; g.strokeStyle = 'rgba(255,255,255,.08)';
+    g.beginPath(); for (let i = 0; i <= 50; i++){ g.moveTo(i*10,0); g.lineTo(i*10,N); g.moveTo(0,i*10); g.lineTo(N,i*10); } g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,.3)'; g.lineWidth = 1.5;
+    g.beginPath(); for (let i = 0; i <= 10; i++){ g.moveTo(i*50,0); g.lineTo(i*50,N); g.moveTo(0,i*50); g.lineTo(N,i*50); } g.stroke();
+    g.font = '11px sans-serif'; g.fillStyle = 'rgba(255,255,255,.8)'; g.textAlign = 'left'; g.textBaseline = 'top';
+    for (let i = 0; i < 10; i++){ g.fillText(String(i*10-50), i*50+3, 3); g.fillText(String(i*10-50), 3, i*50+3); } // метры по краям
+    if (ed.sym){ g.setLineDash([6,5]); g.strokeStyle = 'rgba(56,189,248,.85)'; g.lineWidth = 2; g.beginPath(); g.moveTo(N/2,0); g.lineTo(N/2,N); g.moveTo(0,N/2); g.lineTo(N,N/2); g.stroke(); g.setLineDash([]); }
+    const sx = (-3+HALF)*S, sz = (16+HALF)*S; // зона старта: x −3…3, z 16…24
+    g.fillStyle = 'rgba(74,222,128,.28)'; g.fillRect(sx, sz, 6*S, 8*S); g.strokeStyle = '#4ade80'; g.lineWidth = 2; g.strokeRect(sx, sz, 6*S, 8*S);
+    g.fillStyle = '#4ade80'; g.beginPath(); g.arc(HALF*S, (20+HALF)*S, 6, 0, Math.PI*2); g.fill();
+    g.fillStyle = '#e8fbec'; g.font = 'bold 12px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'bottom'; g.fillText('СТАРТ', HALF*S, sz-4);
+    for (const [t,x,z,r] of ed.items) drawItem(t, x, z, r, 1);
+    if (ed.hover){ // призрак под курсором
+      for (const [x,z] of pts(...ed.hover)){
+        if (ed.tool === 'erase'){ const {cx,cz} = center(x,z); g.strokeStyle = '#ef4444'; g.lineWidth = 2; g.beginPath(); g.arc(cx, cz, 8, 0, Math.PI*2); g.stroke(); }
+        else if (near(x,z)){ const {cx,cz} = center(x,z); g.strokeStyle = '#ef4444'; g.lineWidth = 2; g.beginPath(); g.moveTo(cx-6,cz-6); g.lineTo(cx+6,cz+6); g.moveTo(cx+6,cz-6); g.lineTo(cx-6,cz+6); g.stroke(); }
+        else drawItem(ed.tool, x, z, ed.tool === 'cover' ? ed.rot : 0, .5);
+      }
+    }
+  };
+  const refresh = () => { draw(); info(); if (ed.view === '3d'){ rebuild3(); render3(); } };
+
   const cellAt = ev => {
     const r = cv.getBoundingClientRect();
     const ci = Math.min(49, Math.max(0, Math.floor((ev.clientX - r.left) / r.width * 50)));
     const cj = Math.min(49, Math.max(0, Math.floor((ev.clientY - r.top) / r.height * 50)));
     return [ci*2 - HALF + 1, cj*2 - HALF + 1];
   };
-  let drawing = false;
-  cv.onpointerdown = ev => { cv.setPointerCapture(ev.pointerId); drawing = true; paint(...cellAt(ev)); };
-  cv.onpointermove = ev => { if (drawing) paint(...cellAt(ev)); };
-  cv.onpointerup = cv.onpointercancel = () => drawing = false;
-  const TN = {wall:'Стена', crate:'Ящик', cover:'Укрытие', pillar:'Колонна', erase:'Ластик'};
-  const toolBox = document.createElement('div');
-  const renderTools = () => toolBox.replaceChildren(row(
-    ...['wall','crate','cover','pillar','erase'].map(t => btn(TN[t], () => { ed.tool = t; renderTools(); }, ed.tool === t)),
-    btn('↻ Поворот укрытия: ' + (ed.rot ? 'да' : 'нет'), () => { ed.rot ^= 1; renderTools(); })
+  const paint = (x, z, tool) => {
+    for (const [px_, pz] of pts(x, z)){
+      if (tool !== 'erase' && near(px_, pz)) continue;
+      ed.items = ed.items.filter(i => !(i[1] === px_ && i[2] === pz));
+      if (tool !== 'erase') ed.items.push([tool, px_, pz, tool === 'cover' ? ed.rot : 0]);
+    }
+  };
+
+  let stroke = null;
+  cv.oncontextmenu = e => e.preventDefault();
+  cv.onpointerdown = ev => {
+    if (ev.button > 2) return;
+    cv.setPointerCapture(ev.pointerId);
+    stroke = {tool: ev.button === 2 || ev.shiftKey ? 'erase' : ed.tool, before: JSON.stringify(ed.items)};
+    ed.hover = cellAt(ev); paint(...ed.hover, stroke.tool); ed.dirty = true; refresh();
+  };
+  cv.onpointermove = ev => {
+    ed.hover = cellAt(ev);
+    if (stroke){ paint(...ed.hover, stroke.tool); ed.dirty = true; refresh(); }
+    else { draw(); info(); }
+  };
+  const endStroke = () => {
+    if (stroke && stroke.before !== JSON.stringify(ed.items)) pushUndo(stroke.before);
+    stroke = null; refresh();
+  };
+  cv.onpointerup = cv.onpointercancel = endStroke;
+  cv.onpointerleave = () => { if (!stroke){ ed.hover = null; draw(); info(); } };
+
+  // ---------- отмена, возврат, инструменты ----------
+  const undo = () => {
+    const prev = ed.undo.pop();
+    if (prev === undefined) return toast('Отменять нечего');
+    ed.redo.push(JSON.stringify(ed.items)); ed.items = JSON.parse(prev); ed.dirty = true; refresh();
+  };
+  const redo = () => {
+    const nxt = ed.redo.pop();
+    if (nxt === undefined) return toast('Нечего вернуть');
+    ed.undo.push(JSON.stringify(ed.items)); ed.items = JSON.parse(nxt); ed.dirty = true; refresh();
+  };
+  const clearAll = () => {
+    if (!ed.items.length) return;
+    if (!confirm('Очистить всю карту?')) return;
+    pushUndo(JSON.stringify(ed.items)); ed.items = []; ed.dirty = true; refresh();
+  };
+  const setTool = t => { ed.tool = t; renderTools(); draw(); };
+  const rotate = () => { ed.rot ^= 1; renderTools(); draw(); };
+  const toggleSym = () => { ed.sym = !ed.sym; renderTools(); draw(); };
+  const renderTools = () => {
+    toolBar.replaceChildren(bar(...TOOLS.map(([t,label,key,color]) => { const b = btn(`${label} (${key})`, () => setTool(t), ed.tool === t); b.prepend(sw(color)); return b; })));
+    actBar.replaceChildren(bar(
+      btn(`↻ Поворот укрытия (R): ${ed.rot ? 'вдоль' : 'поперёк'}`, rotate, ed.rot === 1),
+      btn(`⇄ Симметрия (S): ${ed.sym ? 'вкл' : 'выкл'}`, toggleSym, ed.sym),
+      btn('↶ Отмена (Ctrl+Z)', undo),
+      btn('↷ Вернуть (Ctrl+Y)', redo),
+      btn('🗑 Очистить', clearAll)
+    ));
+  };
+  const setView = v => {
+    ed.view = v;
+    cv.style.display = v === 'plan' ? 'block' : 'none';
+    box3.style.display = v === '3d' ? 'block' : 'none';
+    if (v === '3d'){ size3(); rebuild3(); render3(); }
+    renderViews(); info();
+  };
+  const renderViews = () => viewBar.replaceChildren(bar(
+    btn('🗺 План (V)', () => setView('plan'), ed.view === 'plan'),
+    btn('🧊 3D-вид (V)', () => setView('3d'), ed.view === '3d'),
+    ...(ed.view === '3d' ? [btn('⟲ Сбросить камеру', resetCam)] : [])
   ));
+
+  // ---------- сохранение, загрузка, выход ----------
+  const fill = () => {
+    sel.innerHTML = ''; sel.append(new Option('— новая карта —', ''));
+    savedMaps().forEach((m, i) => sel.append(new Option(m.name, String(i))));
+    sel.value = ed.index >= 0 ? String(ed.index) : '';
+  };
+  sel.onchange = () => {
+    if (ed.dirty && !confirm('Есть несохранённые изменения. Открыть другую карту?')){ sel.value = ed.index >= 0 ? String(ed.index) : ''; return; }
+    const m = sel.value === '' ? null : savedMaps()[+sel.value];
+    if (!m) Object.assign(ed, {items:[], index:-1, name:'Моя карта'});
+    else Object.assign(ed, {items:m.items.map(i => [...i]), index:+sel.value, name:m.name});
+    ed.undo = []; ed.redo = []; ed.dirty = false; name.value = ed.name; refresh();
+  };
+  name.oninput = () => { ed.name = name.value; ed.dirty = true; info(); };
   const save = () => {
+    if (!ed.items.length){ toast('Поставьте хотя бы один элемент'); return false; }
     const list = savedMaps();
-    if (ed.items.length === 0) return toast('Нарисуйте хотя бы один элемент');
-    if (ed.index < 0 && list.length >= 12) return toast('Можно сохранить до 12 своих карт');
+    if (ed.index < 0 && list.length >= 12){ toast('Можно сохранить до 12 своих карт'); return false; }
     const entry = {name: ed.name.trim() || 'Моя карта', items: ed.items};
     if (ed.index >= 0) list[ed.index] = entry; else { list.push(entry); ed.index = list.length - 1; }
-    try { localStorage.setItem('ls-maps', JSON.stringify(list)); } catch { return toast('Не удалось сохранить: нет места в браузере'); }
-    loadCustomMaps(); fill(); toast('Карта «' + entry.name + '» сохранена');
+    try { localStorage.setItem('ls-maps', JSON.stringify(list)); } catch { toast('Не удалось сохранить: нет места в браузере'); return false; }
+    ed.dirty = false; loadCustomMaps(); fill(); info(); toast('Сохранено: ' + entry.name);
+    return true;
   };
   const del = () => {
-    if (ed.index < 0) return;
+    if (ed.index < 0) return toast('Эта карта ещё не сохранена');
+    if (!confirm('Удалить карту «' + ed.name + '»?')) return;
     const list = savedMaps(); list.splice(ed.index, 1);
     try { localStorage.setItem('ls-maps', JSON.stringify(list)); } catch {}
-    Object.assign(ed, {items:[], index:-1, name:'Моя карта'}); name.value = ed.name;
-    loadCustomMaps(); fill(); draw(); toast('Карта удалена');
+    Object.assign(ed, {items:[], index:-1, name:'Моя карта', dirty:false, undo:[], redo:[]}); name.value = ed.name;
+    loadCustomMaps(); fill(); refresh(); toast('Карта удалена');
   };
-  const testPlay = () => { save(); if (ed.index < 0) return; closeEditor(); startOffline(BUILTIN_COUNT + ed.index); };
-  const hint = document.createElement('div');
-  hint.style.cssText = 'opacity:.75;text-align:center;max-width:520px;font-size:14px';
-  hint.textContent = 'Рисуйте мышью или пальцем, ластик стирает. Зелёная точка — старт игрока, рядом ничего не ставится. Сохранённая карта появляется в списке карт, и её можно играть с друзьями: хозяин передаёт карту всем в лобби.';
-  name.value = ed.name; fill(); renderTools(); draw();
-  wrap.append(row(name, sel), cv, toolBox,
-    row(btn('💾 Сохранить', save), btn('▶ Проверить', testPlay), btn('🗑 Удалить', del), btn('Очистить', () => { ed.items = []; draw(); }), btn('← В меню', () => { closeEditor(); show(); })),
-    hint);
+  const back = () => { if (ed.dirty && !confirm('Есть несохранённые изменения. Выйти без сохранения?')) return; closeEditor(); show(); };
+  const test = () => { if (!save()) return; closeEditor(); startOffline(BUILTIN_COUNT + ed.index); };
+
+  // ---------- клавиши ----------
+  wrap.addEventListener('keydown', e => {
+    if (e.target === name) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.code === 'KeyZ' && !e.shiftKey){ e.preventDefault(); return undo(); }
+    if (mod && (e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey))){ e.preventDefault(); return redo(); }
+    if (mod) return;
+    const t = TOOLS.find(([,,k]) => k === e.key);
+    if (t) return setTool(t[0]);
+    if (e.code === 'KeyR') return rotate();
+    if (e.code === 'KeyS') return toggleSym();
+    if (e.code === 'KeyV') return setView(ed.view === 'plan' ? '3d' : 'plan');
+  });
+
+  name.value = ed.name;
+  wrap.append(
+    bar(btn('← Назад', back), name, sel, btn('💾 Сохранить', save), btn('▶ Проверить', test)),
+    viewBar, status, cv, box3, toolBar, actBar,
+    bar(btn('🗑 Удалить карту', del)), hint
+  );
+  wrap._dispose = () => {
+    window.removeEventListener('resize', onResize);
+    items3.children.forEach(o => o.geometry.dispose());
+    grid3.geometry.dispose(); grid3.material.dispose(); startZone.geometry.dispose(); ground.geometry.dispose();
+    Object.values(TMAT).forEach(m => m.dispose());
+    EDGE.dispose(); gMat.dispose(); startMat.dispose();
+    r3.dispose(); r3.forceContextLoss?.();
+  };
+  fill(); renderTools(); renderViews(); draw(); info();
 }
 function texture(base, kind, rx, ry){
   const c = document.createElement('canvas'); c.width = c.height = 512;
@@ -828,6 +1029,39 @@ function buildGun(type){
   shell.visible = false;
   return m;
 }
+// где держат оружие: рукоять (правая рука) и цевьё или вторая рука (левая), в координатах оружия
+function gripOf(type){
+  const g = GUNS[type];
+  if (type === 'knife') return {grip:V(0,-.075,-.02), support:null};
+  if (type === 'axe') return {grip:V(0,-.075,.02), support:V(0,-.075,-.22)};
+  if (type === 'fists' || !g) return {grip:V(0,-.1,-.05), support:null};
+  if (g.melee) return {grip:V(0,-.075,0), support:null};
+  if (type === 'pistol') return {grip:V(0,-.085,-.02), support:V(0,-.06,-.1)};
+  return {grip:V(0,-.085,-.02), support:V(0,-.04,-g.len*.45)};
+}
+// руки от первого лица: плечи в камере, запястья на оружии
+const localArms = new THREE.Group(); camera.add(localArms);
+const localParts = [0,1].map(() => {
+  const seg = r => { const m = new THREE.Mesh(new THREE.CylinderGeometry(1,1,1,8), mat(0x2b2f3a)); m.userData.r = r; localArms.add(m); return m; };
+  const fist = new THREE.Mesh(new THREE.SphereGeometry(1,10,8), mat(0xd9a07a)); localArms.add(fist);
+  return {up:seg(.034), fore:seg(.028), fist};
+});
+function updateLocalArms(vr){
+  const show = !vr && !!weapon3d && weapon3d.visible && !dying && !over && !!me.gun;
+  localArms.visible = show;
+  if (!show) return;
+  const gp = gripOf(me.gun);
+  weapon3d.updateMatrix();
+  const toCam = v => v.clone().applyMatrix4(weapon3d.matrix);
+  const wrists = [gp.support ? toCam(gp.support) : V(-.2,-.5,-.12), toCam(gp.grip)];
+  const shoulders = [V(-.22,-.42,.02), V(.22,-.42,.02)];
+  shoulders.forEach((s,i) => {
+    const w = wrists[i], e = s.clone().lerp(w,.5).add(V(i ? .08 : -.08,-.14,.1));
+    const p = localParts[i];
+    span(p.up, s, e); span(p.fore, e, w);
+    p.fist.position.copy(w); p.fist.scale.setScalar(.045);
+  });
+}
 function animateGun(vr){
   const g = GUNS[me.gun], {mag, bolt, shell} = weapon3d.userData;
   const t = me.reload > 0 ? 1 - me.reload/g.time : 0; // 0..1
@@ -1106,7 +1340,7 @@ function arm(bot, type){
   bot.arms[1].add(bot.model);
 }
 // сложность меняет размер и количество ботов: легко, нормально, тяжело
-const DIFF_SIZE = [.75, 1, 1.3], DIFF_COUNT = [.6, 1, 1.5];
+const DIFF_SIZE = [1, 1, 1], DIFF_COUNT = [.6, 1, 1.5];
 const botCount = diff => Math.round(Math.min(cfg.bots+level, 20)*DIFF_COUNT[diff]);
 const BOT_COLORS = [0xc0392b,0x8e44ad,0xd35400,0x2980b9,0x16a085,0x7f8c8d,0xf1c40f,0xe84393,0x34495e];
 let botDiff = 1;
@@ -1282,6 +1516,22 @@ function tear(bot, part){
   if ((part.name === 'голова' || part.name === 'туловище') && !bot.dead) hurtBot(bot, 999, true);
   return piece;
 }
+// голова уже убитого игрока: отделяется и у всех, кто играет в эту минуту
+function remoteHead(p, look){
+  const hit = lobby ? [...lobby.people].filter(([, a]) => a.down && !a.headOff && a.head?.children[0])
+    .map(([id, a]) => { const hd = a.head.children[0]; return {id, a, hd, pos: hd.getWorldPosition(V())}; })
+    .filter(x => x.pos.distanceTo(p) < 2.5).sort((x, y) => x.pos.clone().sub(p).angleTo(look) - y.pos.clone().sub(p).angleTo(look))[0] : null;
+  if (!hit) return false;
+  const {id, a, hd} = hit, m = new THREE.Group(), copy = hd.clone();
+  m.position.copy(hit.pos); hd.getWorldQuaternion(m.quaternion);
+  copy.position.set(0,0,0); copy.quaternion.identity(); copy.scale.copy(hd.getWorldScale(V()));
+  m.add(copy); scene.add(m);
+  hd.visible = false; a.headOff = true;
+  send({t:'limb', to:id});
+  limbs.push({m, name:'голова', v:V(rnd(-1.5,1.5),3,rnd(-1.5,1.5)), fly:true});
+  toast('Голова отделена');
+  return true;
+}
 function chop(bot, point, aimed){
   const eye = head(), look = camera.getWorldDirection(V());
   const far = x => aimed ? x.pos.clone().sub(eye).angleTo(look) : x.pos.distanceTo(point);
@@ -1303,7 +1553,7 @@ function useLimb(){ if (off('limb')) return;
   else { // снимаем ту часть, на которую смотрим
     const look = camera.getWorldDirection(V()), angle = x => x.part.pos.clone().sub(p).angleTo(look);
     const t = bots.flatMap(bot => bodyParts(bot).map(part => ({bot, part}))).filter(x => x.part.pos.distanceTo(p) < 2.5).sort((a,b) => angle(a)-angle(b))[0];
-    if (!t) return toast('Подойдите ближе к сопернику или детали');
+    if (!t) return remoteHead(p, look) || toast('Подойдите ближе к сопернику или детали');
     held = tear(t.bot, t.part);
   }
   toast('Взято: ' + held.name);
@@ -1849,7 +2099,7 @@ for (let i=0;i<2;i++){
 }
 renderer.xr.addEventListener('sessionstart', () => { if (me.gun) equip(me.gun); });
 renderer.xr.addEventListener('sessionend', () => {
-  camera.position.set(0,1.6,0); camera.rotation.set(0,0,0);
+  camera.position.set(0,1.6*(cfg.height||1),0); camera.rotation.set(0,0,0); // рост: остальные видят его через позу
   if (me.gun) equip(me.gun);
 });
 const keys = {};
@@ -2051,7 +2301,7 @@ const SET = {
   'VR':[['moveHand','Стик ходьбы',[['left','Левый'],['right','Правый']]],['vrsmooth','Поворот стиком',[[1,'Плавный'],[0,'Рывками']]],['turn','Угол рывка',nums(15,30,45,90)],['laser','Луч прицела',onoff]],
   'Графика':[['gfx','Качество',GFX.map((t,i) => [i,t])],['fov','Угол обзора',nums(60,75,90,105)],['grass','Трава',onoff],['weather','Погода',onoff]],
   'Звук и интерфейс':[['volume','Громкость',nums(0,25,50,75,100)],['vibro','Вибрация',onoff],['hud','Панель здоровья',onoff],['cross','Цвет прицела',[['#ffffff','Белый'],['#55ff66','Зелёный'],['#ffee33','Жёлтый'],['#ff44aa','Розовый']]],['csize','Размер прицела',[[12,'Малый'],[18,'Средний'],[28,'Большой']]],['fps','Счётчик FPS',onoff]],
-  'Игра':[['map','Карта',MAPS.map((m,i) => [i,m.name])],['bots','Ботов',nums(3,7,10,14,20)],['diff','Сложность',[[0,'Легко'],[1,'Нормально'],[2,'Тяжело']]],['zone','Сужение зоны',[[0,'Нет'],[.2,'Медленно'],[.35,'Обычно'],[.7,'Быстро']]]]
+  'Игра':[['map','Карта',MAPS.map((m,i) => [i,m.name])],['bots','Ботов',nums(3,7,10,14,20)],['diff','Сложность',[[0,'Легко'],[1,'Нормально'],[2,'Тяжело']]],['zone','Сужение зоны',[[0,'Нет'],[.2,'Медленно'],[.35,'Обычно'],[.7,'Быстро']]],['height','Рост',[[.85,'Низкий'],[1,'Обычный'],[1.15,'Высокий']]]]
 };
 function apply(){
   camera.fov = cfg.fov; camera.updateProjectionMatrix(); hud.visible = !!cfg.hud;
@@ -2286,7 +2536,7 @@ function chooseMap(done, stay){
 }
 function intro(){
   introT = 3.5; safe = 5; camera.add(banner); banner.visible = true; banner.userData.text = '';
-  if (!renderer.xr.isPresenting){ jumpY = MAPS[level%MAPS.length].trees === 'metro' ? 0 : 14; jumpV = 0; } // высадка с воздуха
+  if (!renderer.xr.isPresenting){ jumpY = curMap().trees === 'metro' ? 0 : 14; jumpV = 0; } // высадка с воздуха
   beep(400,.4,.2);
 }
 function animateIntro(dt){
@@ -2348,7 +2598,7 @@ function span(o, a, b){
   const d = b.clone().sub(a), len = d.length(), r = o.userData.r;
   o.position.copy(a).addScaledVector(d,.5); o.scale.set(r, len || .001, r); o.quaternion.setFromUnitVectors(UP, d.normalize());
 }
-function poseBody(g, p, yaw, h, feet = 0, step = 0){
+function poseBody(g, p, yaw, h, feet = 0, step = 0, hold = null){
   const {torso, legs, arms, fists, neck, boots} = g.userData, side = V(Math.cos(yaw),0,-Math.sin(yaw)), back = V(Math.sin(yaw),0,Math.cos(yaw));
   const chest = p.clone().addScaledVector(back,.08); chest.y -= .5;
   torso.position.copy(chest); torso.rotation.y = yaw;
@@ -2361,7 +2611,7 @@ function poseBody(g, p, yaw, h, feet = 0, step = 0){
     boots[i].scale.set(.13,.11,.26); boots[i].rotation.y = yaw; boots[i].position.set(foot.x, feet+.055, foot.z).addScaledVector(back,-.05);
     const shoulder = chest.clone().addScaledVector(side,k*.23); shoulder.y += .2;
     const tracked = !!h?.[i];
-    const wrist = tracked ? V().fromArray(h[i]) : shoulder.clone().addScaledVector(side,k*.08).add(V(0,-.55,0));
+    const wrist = tracked ? V().fromArray(h[i]) : (hold?.[i]?.clone() ?? shoulder.clone().addScaledVector(side,k*.08).add(V(0,-.55,0)));
     const elbow = shoulder.clone().lerp(wrist,.5).addScaledVector(side,k*.08).addScaledVector(back,.08); elbow.y -= .08;
     span(arms[i][0], shoulder, elbow); span(arms[i][1], elbow, wrist);
     fists[i].visible = !tracked; fists[i].position.copy(wrist); fists[i].scale.setScalar(.045);
@@ -2485,6 +2735,7 @@ if (m.t === 'full'){ if (!lobby.host) toast('В этой команде уже �
 if (m.t === 'kick'){ if (!lobby.host) kicked(); return; } // гость не может никого исключить
 if (lobby.host) send({...m, id}, from);
   if (m.t === 'shot'){ if (lobby.match && Array.isArray(m.p)) shot(String(m.gun), Math.max(1, V().fromArray(m.p).distanceTo(head()) || 1)); return; }
+  if (m.t === 'limb'){ const v = lobby.people.get(String(m.to)); if (v?.head?.children[0]){ v.head.children[0].visible = false; v.headOff = true; } return; }
   if (m.t === 'hit'){
     if (m.to === lobby.peer.id && !(lobby.teams[id] && lobby.teams[id] === lobby.teams[lobby.peer.id]) && lobby.match && !dying && !safe){ me.hp -= THREE.MathUtils.clamp(+m.dmg || 0, 0, 120)*.6; thump(130,45,.18,.6); puff(.12,.4,'lowpass',700); buzz(1,120); }
     return;
@@ -2501,6 +2752,7 @@ if (lobby.host) send({...m, id}, from);
   const dist = a.last ? Math.hypot(x-a.last[0], z-a.last[1]) : 0;
   a.last = [x,z]; a.step = (a.step ?? 0) + dist*4; a.moving = dist > .01;
   a.down = !!m.down; a.root.visible = true;
+  if (!a.down && a.headOff){ a.headOff = false; a.head.children[0].visible = true; } // встал после гибели: голова на месте
   // оружие, которое игрок держит (раньше всем показывали одинаковый блок)
   if (a.gunType !== (m.gun || '')){
     a.gunType = m.gun || ''; a.model?.removeFromParent();
@@ -2508,13 +2760,22 @@ if (lobby.host) send({...m, id}, from);
     if (a.model) a.root.add(a.model);
   }
   a.gun.visible = false;
-  if (a.model){ a.model.position.set(x - Math.sin(yaw)*.35, y-.45, z - Math.cos(yaw)*.35); a.model.rotation.set(0, yaw, 0); a.model.visible = !!lobby.match && !a.down; }
+  let hold = null; // [левая, правая] запястья для позы, если рук нет в трекинге
+  if (a.model){ // оружие в правой руке, левая держит цевьё
+    const euler = new THREE.Euler(+m.rx || 0, yaw, 0, 'YXZ'), rot = v => v.clone().applyEuler(euler);
+    const grip = gripOf(a.gunType);
+    const wristR = Array.isArray(m.h?.[1]) && m.h[1].length === 75 ? V(m.h[1][0], m.h[1][1], m.h[1][2]) : null;
+    const R = wristR ?? V(x,y,z).addScaledVector(V(Math.cos(yaw),0,-Math.sin(yaw)),.2).addScaledVector(V(-Math.sin(yaw),0,-Math.cos(yaw)),.32).add(V(0,-.3,0));
+    a.model.position.copy(R).sub(rot(grip.grip)); a.model.rotation.set(+m.rx || 0, yaw, 0, 'YXZ');
+    a.model.visible = !!lobby.match && !a.down;
+    hold = [grip.support ? a.model.position.clone().add(rot(grip.support)) : null, R];
+  }
   if (a.down){ // падение: тело лежит на земле, поворачиваясь вокруг ног
     poseBody(a.body, V(0,1.6,0), yaw, null, 0, 0);
     a.body.position.set(x,0,z); a.body.rotation.set(-Math.PI/2, yaw, 0);
     a.body.updateMatrix(); a.head.position.set(0,1.6,0).applyMatrix4(a.body.matrix); a.head.quaternion.copy(a.body.quaternion);
   } else {
-    poseBody(a.body, V(x,y,z), yaw, m.h, feet, a.moving ? a.step : 0);
+    poseBody(a.body, V(x,y,z), yaw, m.h, feet, a.moving ? a.step : 0, hold);
     a.body.position.set(0,0,0); a.body.rotation.set(0,0,0);
     a.head.position.set(x,y,z); a.head.rotation.set(+m.rx || 0, yaw, 0, 'YXZ');
   }
@@ -2879,6 +3140,7 @@ renderer.setAnimationLoop(() => {
   // отдача и анимация перезарядки
   kick = Math.max(0, kick - dt*8);
   if (weapon3d) animateGun(renderer.xr.isPresenting);
+  updateLocalArms(renderer.xr.isPresenting);
   animateHands(dt);
   animateIntro(dt);
   if (lobby) sendPose(dt, renderer.xr.isPresenting ? readHands() : [null,null]);

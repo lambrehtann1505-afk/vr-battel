@@ -1186,7 +1186,8 @@ const click = (freq, vol=.45) => { puff(.03, vol, 'bandpass', freq, {q:5}); puff
 function step(){ puff(.09, .16, 'lowpass', rnd(500,800), {end:200}); puff(.05, .05, 'bandpass', rnd(2000,3500), {at:.02}); }
 
 // пыль, следы от пуль и гильзы
-let bits = [], holes = [];
+let bits = [], decals = []; // decals: метки от пуль и порезы, они тают и пропадают
+const holeGeo = new THREE.CircleGeometry(.035, 10), knifeGeo = new THREE.PlaneGeometry(.025,.22), axeGeo = new THREE.CircleGeometry(.14, 3);
 function bit(pos, color, size, vel, life){
   const m = box(size,size,size,color,pos.x,pos.y,pos.z);
   bits.push({m, vel, life});
@@ -1194,10 +1195,35 @@ function bit(pos, color, size, vel, life){
 function impact(point, color){
   for (let i=0;i<9;i++) bit(point, i < 3 && color !== 0xaa2222 ? 0xffcc55 : color, rnd(.015,.045), V(rnd(-1.5,1.5),rnd(0,2),rnd(-1.5,1.5)), .35);
 }
-function hole(point){
-  const h = box(.06,.06,.06,0x151515,point.x,point.y,point.z);
-  holes.push(h);
-  if (holes.length > 60) scene.remove(holes.shift());
+// метка лежит на поверхности: её плоскость совпадает с нормалью стены или пола
+function placeDecal(point, normal, geo, color, life){
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color, transparent:true, opacity:.9, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2}));
+  m.position.copy(point).addScaledVector(normal, .012);
+  m.lookAt(m.position.clone().add(normal));
+  m.rotateZ(rnd(0, Math.PI*2));
+  scene.add(m); decals.push({m, life});
+  if (decals.length > 90) removeDecal(decals.shift());
+}
+function removeDecal(d){ scene.remove(d.m); d.m.material.dispose(); }
+function updateDecals(dt){
+  for (let i = decals.length - 1; i >= 0; i--){
+    const d = decals[i];
+    if ((d.life -= dt) <= 0){ removeDecal(d); decals.splice(i,1); }
+    else if (d.life < 2) d.m.material.opacity = .9 * d.life / 2; // последние две секунды тает
+  }
+}
+function bulletHole(hit){
+  const n = hit.face?.normal ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : V(0,1,0);
+  placeDecal(hit.point, n, holeGeo, 0x141414, 8);
+}
+// царапина ножом или вмятина топором: только если удар пришёлся по стене или полу
+function meleeMark(from, dir, gun){
+  if (gun !== 'knife' && gun !== 'axe') return;
+  ray.set(from, dir);
+  const hit = ray.intersectObjects(solids, false)[0];
+  if (!hit || hit.distance > 1.4 || !hit.face) return;
+  const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+  placeDecal(hit.point, n, gun === 'axe' ? axeGeo : knifeGeo, 0x2b1c0e, 12);
 }
 
 // эффекты
@@ -1624,7 +1650,8 @@ function swings(dt){ // удар взмахом руки
     c.userData.last = c.position.clone();
     const right = c.userData.source?.handedness === 'right';
     if (renderer.xr.isPresenting && !menu.visible && GUNS[me.gun]?.melee && speed > 1.6 && (right || me.gun === 'fists'))
-      melee(c.localToWorld(V(0,0,me.gun === 'axe' ? -.45 : me.gun === 'knife' ? -.3 : -.08)));
+      { melee(c.localToWorld(V(0,0,me.gun === 'axe' ? -.45 : me.gun === 'knife' ? -.3 : -.08)));
+        meleeMark(c.getWorldPosition(V()), V(0,0,-1).transformDirection(c.matrixWorld), me.gun); }
   }
 }
 function pickup(){ if (off('take')) return;
@@ -1672,6 +1699,7 @@ function fire(){ if (off('fire')) return;
     const dir = V(0,0,-1).transformDirection((vr ? weapon3d : camera).matrixWorld);
     me.cd = 0;
     for (const d of (vr ? [.3,.6] : [.8,1.3,1.8])) melee(from.clone().addScaledVector(dir,d).setY(1.2));
+    meleeMark(from, dir, me.gun);
     me.cd = Math.max(me.cd, me.gun === 'axe' ? .8 : .3);
     return;
   }
@@ -1698,7 +1726,7 @@ function fire(){ if (off('fire')) return;
     if (hit){
       const onBot = bots.some(b => b.parts.includes(hit.object));
       impact(hit.point, onBot ? 0xaa2222 : 0xbbaa88);
-      if (!onBot) hole(hit.point);
+      if (!onBot) bulletHole(hit);
     }
     if (hit?.object.userData.player){ impact(hit.point,0xaa2222); strike(hit.object.userData.player, g.dmg); hitMarker(); }
     const bot = hit && bots.find(b => b.parts.includes(hit.object));
@@ -1808,7 +1836,7 @@ function drawHud(){
 function nextMap(){ if (lobby || dying > 0) return; level++; matchDef = null; reset(); }
 function reset(){
   buildMap();
-  holes.forEach(h => scene.remove(h)); holes = [];
+  decals.forEach(removeDecal); decals = [];
   bits.forEach(b => scene.remove(b.m)); bits = [];
   chests.forEach(c => scene.remove(c.g)); chests = [];
   bots.forEach(b => { b.parts.forEach(m => m.geometry.dispose()); scene.remove(b.root); });
@@ -3137,6 +3165,7 @@ renderer.setAnimationLoop(() => {
     if (b.m.position.y < .02){ b.m.position.y = .02; b.vel.y *= -.4; b.vel.x *= .6; b.vel.z *= .6; }
     if ((b.life -= dt) <= 0){ scene.remove(b.m); bits.splice(i,1); }
   }
+  updateDecals(dt);
   // отдача и анимация перезарядки
   kick = Math.max(0, kick - dt*8);
   if (weapon3d) animateGun(renderer.xr.isPresenting);

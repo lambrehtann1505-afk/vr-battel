@@ -2461,7 +2461,7 @@ function editBar(){
 }
 function buildTouch(){
   const on = layout || !open && (mode() === 'phone' || mode() === 'tablet');
-  touch.hidden = !on; $('pause').hidden = open || layout; touch.innerHTML = ''; joy.x = joy.y = 0;
+  touch.hidden = !on; $('pause').hidden = open || layout; touch.innerHTML = ''; joy.x = joy.y = 0; joy.el = null;
   if (!on) return;
   const size = (mode() === 'phone' ? 62 : 84)*cfg.size;
   touch.style.setProperty('--b', size+'px');
@@ -2487,6 +2487,7 @@ function buildTouch(){
     b.onpointerup = b.onpointercancel = () => { from = null; save(); };
   };
   if (layout) editBar(); else if (inRoom()) return;
+  if (!layout) joystick(size);
   button('Огонь',side,0,.6,() => { if (!menu.visible){ mouse = true; fire(); } });
   button('Прыжок',side,1,0,jump);
   button('Присесть',side,2,0,() => crouch = !crouch);
@@ -2499,18 +2500,42 @@ function buildTouch(){
   button('Деталь',side,2,3.3,useLimb);
   button('Вихрь',side,0,2.8,spin);
 }
+// джойстик: видимая подставка в углу, ручка следует за пальцем, персонаж идёт туда, куда отклонена ручка
+function joystick(size){
+  const R = Math.round(size*1.25), walkLeft = cfg.hand === 'right';
+  const base = el('div','',touch), knob = el('div','',touch);
+  base.style.cssText = `position:absolute;${walkLeft ? 'left' : 'right'}:18px;bottom:18px;width:${2*R}px;height:${2*R}px;border-radius:50%;border:3px solid #fff8;background:#0005;box-sizing:border-box;pointer-events:none`;
+  const K = Math.round(R*.8);
+  knob.style.cssText = `position:absolute;left:0;top:0;width:${K}px;height:${K}px;border-radius:50%;border:3px solid #fff;background:#fffa;box-sizing:border-box;pointer-events:none`;
+  joy.el = {base, knob, K, T:R*.55};
+  moveKnob(0,0);
+}
+function moveKnob(dx, dy){
+  if (!joy.el) return;
+  const {base, knob, K} = joy.el, r = base.getBoundingClientRect();
+  knob.style.transform = `translate(${r.left + r.width/2 + dx - K/2}px, ${r.top + r.height/2 + dy - K/2}px)`;
+}
+function moveJoy(x, y){
+  if (!joy.el) return;
+  const {base, T} = joy.el, r = base.getBoundingClientRect();
+  let dx = x - (r.left + r.width/2), dy = y - (r.top + r.height/2);
+  const d = Math.hypot(dx, dy), k = d > T ? T/d : 1; dx *= k; dy *= k;
+  joy.x = dx/T; joy.y = dy/T;
+  if (Math.hypot(joy.x, joy.y) < .12){ joy.x = 0; joy.y = 0; } // мёртвая зона в центре
+  moveKnob(dx, dy);
+}
 const fingers = new Map();
 touch.onpointerdown = e => {
   touch.setPointerCapture(e.pointerId);
   const walk = (e.clientX < innerWidth/2) === (cfg.hand === 'right');
   fingers.set(e.pointerId, {walk, x0:e.clientX, y0:e.clientY, x:e.clientX, y:e.clientY});
+  if (walk) moveJoy(e.clientX, e.clientY);
 };
 touch.onpointermove = e => {
   const f = fingers.get(e.pointerId);
   if (!f) return;
   if (f.walk){
-    const c = v => THREE.MathUtils.clamp(v/50,-1,1);
-    joy.x = c(e.clientX-f.x0); joy.y = c(e.clientY-f.y0);
+    moveJoy(e.clientX, e.clientY);
   } else {
     camera.rotation.y -= (e.clientX-f.x)*.005*cfg.tsens;
     camera.rotation.x = THREE.MathUtils.clamp(camera.rotation.x - (e.clientY-f.y)*.005*cfg.tsens, -1.4, 1.4);
@@ -2521,7 +2546,7 @@ touch.onpointerup = touch.onpointercancel = e => {
   const f = fingers.get(e.pointerId);
   fingers.delete(e.pointerId);
   if (!f) return;
-  if (f.walk) joy.x = joy.y = 0;
+  if (f.walk){ joy.x = joy.y = 0; moveKnob(0,0); }
   if (menu.visible && Math.hypot(e.clientX-f.x0, e.clientY-f.y0) < 10){ // нажатие по магазину
     ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2-1, 1-e.clientY/innerHeight*2), camera);
     const hit = ray.intersectObject(menu)[0];

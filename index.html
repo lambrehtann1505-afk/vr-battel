@@ -2853,7 +2853,10 @@ const hear = call => call.on('stream', st => {
 });
 const call = id => { if (id !== lobby.peer.id) hear(lobby.peer.call(id, lobby.stream)); };
 // связь между игроками: знакомство через Firebase, игра и голос напрямую (WebRTC)
+// TURN: вставьте username и credential из личного кабинета metered.ca
+const TURN_USER = '6cb111760e5f63930ad59e44', TURN_PASS = 'AHPTDlklrY+KXTc0';
 const ICE = {iceServers:[{urls:'stun:stun.rtc.yandex.net:3478'}, {urls:'stun:stun.l.google.com:19302'}]};
+if (TURN_USER && TURN_PASS) ICE.iceServers.push({urls:['turn:global.relay.metered.ca:80', 'turn:global.relay.metered.ca:80?transport=tcp', 'turn:global.relay.metered.ca:443', 'turns:global.relay.metered.ca:443?transport=tcp'], username:TURN_USER, credential:TURN_PASS});
 class Emitter {
   events = {};
   on(n, f){ (this.events[n] ??= []).push(f); }
@@ -2909,6 +2912,11 @@ class FirePeer extends Emitter {
     await F.set(owner, this.uid);
     await F.onDisconnect(box).remove(); await F.onDisconnect(owner).remove();
     this.stop = F.onChildAdded(box, v => { const m = v.val(); F.remove(v.ref); this.receive(m).catch(e => console.warn(e)); });
+    // после обрыва связи (свернули игру, сменилась сеть) Firebase удаляет лобби: записываем его заново
+    this.watch = F.onValue(dbRef('.info/connected'), v => {
+      if (!v.val() || this.destroyed) return;
+      F.onDisconnect(box).remove().then(() => F.onDisconnect(owner).remove()).then(() => F.set(owner, this.uid)).catch(e => console.warn(e));
+    });
     this.emit('open');
   }
   post(to, m){ return F.set(F.push(dbRef('rtc/box/'+to)), {...m, from:this.id}).catch(() => {}); }
@@ -2945,7 +2953,7 @@ class FirePeer extends Emitter {
   }
   reconnect(){}
   destroy(){
-    this.destroyed = true; this.stop?.(); this.links.forEach(l => l.close());
+    this.destroyed = true; this.stop?.(); this.watch?.(); this.links.forEach(l => l.close());
     F.remove(dbRef('rtc/box/'+this.id)).then(() => F.remove(dbRef('rtc/owners/'+this.id))).catch(() => {});
   }
 }

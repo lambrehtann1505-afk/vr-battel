@@ -1,0 +1,93 @@
+html,body{margin:0;overflow:hidden;background:#000;color:#fff;font-family:sans-serif}
+#tip{position:fixed;top:8px;left:8px;right:8px;text-align:center;text-shadow:0 1px 3px #000;pointer-events:none;white-space:pre-line;transition:opacity 1.2s,transform 1.2s}
+#tip.gone{opacity:0;transform:translateY(-40px)}
+#aim{--c:#fff;position:fixed;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%);pointer-events:none;filter:drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000);
+background:linear-gradient(var(--c),var(--c)) left/32% 2px,linear-gradient(var(--c),var(--c)) right/32% 2px,linear-gradient(var(--c),var(--c)) top/2px 32%,linear-gradient(var(--c),var(--c)) bottom/2px 32%,radial-gradient(circle,var(--c) 1.5px,transparent 2px);background-repeat:no-repeat}
+#aim[hidden]{display:none}
+#ui{position:fixed;inset:0;z-index:2000;overflow:auto;padding:max(20px,env(safe-area-inset-top)) 24px 90px;background:linear-gradient(90deg,#07142bf5,#07142bb0 60%,#07142b40);font-family:'Russo One',sans-serif}
+#ui h1{font-size:clamp(32px,8vw,64px);line-height:1;margin:4vh 0 24px;text-shadow:0 0 24px #37f}
+#ui button,#ui select{font:inherit;color:#fff;background:#16294d;border:2px solid #37f;padding:12px 16px}
+#ui .main button{display:block;width:min(340px,100%);margin:10px 0;text-align:left;font-size:20px}
+#ui .main button:first-child{background:#ffb21f;border-color:#ffb21f;color:#07142b}
+#ui button:focus-visible{outline:3px solid #fff}
+#ui label{display:flex;justify-content:space-between;align-items:center;gap:12px;max-width:520px;margin:8px 0}
+#ui h2{color:#8fb4ff;margin:22px 0 8px}
+#touch{position:fixed;inset:0;z-index:10;touch-action:none;user-select:none}
+#touch button{position:absolute;width:var(--b);height:var(--b);border-radius:50%;border:2px solid #fff9;background:#0008;color:#fff;font-size:calc(var(--b)/5);touch-action:none}
+#pause{position:fixed;right:10px;top:10px;z-index:20;padding:8px 14px}
+#fps{position:fixed;left:8px;bottom:8px;z-index:20}
+#VRButton{z-index:2001!important}
+body.novr #VRButton{display:none!important}
+[hidden]{display:none!important}
+#chat{position:fixed;left:8px;right:8px;top:8px;z-index:30;max-width:420px;text-shadow:0 1px 3px #000;font-family:sans-serif}
+#chat input,#ui input{font:inherit;padding:10px;background:#000a;color:#fff;border:2px solid #37f;min-width:0}
+#chat button{font:inherit;padding:10px;margin:4px 4px 0 0;background:#16294d;color:#fff;border:2px solid #37f}
+#log{max-height:28vh;overflow:auto;margin:6px 0;overflow-wrap:anywhere}
+#scope{position:fixed;inset:0;z-index:5;pointer-events:none;overflow:hidden}
+#scope svg{width:100%;height:100%}
+#scope i{position:absolute;left:50%;top:50%;width:84vmin;height:84vmin;translate:-50% -50%;border-radius:50%;border:2vmin solid #111;box-sizing:border-box;box-shadow:0 0 0 200vmax #000,inset 0 0 7vmin #000}
+/* телефон: компактное лобби с прокруткой */
+@media (pointer:coarse){
+#chat{max-width:min(340px,62vw)!important;max-height:calc(100dvh - 64px)!important;overflow-y:auto!important;top:56px!important;bottom:auto!important;padding:6px!important;font-size:13px!important;pointer-events:auto!important;touch-action:pan-y;overscroll-behavior:contain;background:rgba(5,12,28,.82);border-radius:12px}
+#chat *{font-size:13px!important}
+#chat button{min-height:38px;padding:6px 10px!important;margin:2px!important;border-radius:9px;width:auto!important}
+#chat input{min-height:36px;padding:4px 8px!important;width:60%!important;min-width:0}
+#chat.mini{display:none!important}
+#go{bottom:8px;padding:12px 28px;font-size:18px}
+}
+#fold{position:fixed;left:8px;top:8px;z-index:8000;min-height:42px;padding:8px 14px;font:bold 15px sans-serif;color:#fff;background:#37f;border:0;border-radius:12px}
+#fold[hidden]{display:none}
+#reg>div{max-height:92dvh;overflow:auto}
+#reg nav{display:flex;gap:8px}#reg nav button{flex:1}
+#reg input[hidden]{display:none}
+#reg label input{width:auto}
+#hurt{position:fixed;inset:0;z-index:20;pointer-events:none;box-shadow:inset 0 0 90px 30px #f00;opacity:0;transition:opacity .3s}
+#lob{position:fixed;inset:0;z-index:8500;overflow:auto;background:rgba(5,12,28,.94);color:#fff;font:16px sans-serif;padding:12px;animation:fade .3s}
+#lob[hidden]{display:none}
+#lob>div{max-width:560px;margin:auto;display:grid;gap:10px}
+#lob button{font:bold 16px sans-serif;color:#fff;background:#22407a;border:0;border-radius:12px;padding:12px;min-height:46px}
+#lob .code{font:bold 34px monospace;letter-spacing:6px;text-align:center;background:#14264a}
+#lob .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#lob .team{display:grid;gap:6px;align-content:start;padding:8px;border-radius:14px;background:#14264a;border:2px solid var(--c)}
+#lob .team>button:first-child{background:var(--c)}
+#lob .p{display:flex;justify-content:space-between;align-items:center;background:#0b1730;border-radius:8px;padding:6px 8px;overflow-wrap:anywhere;animation:pop .35s}
+#lob .p button{min-height:32px;padding:4px 10px;background:#a22}
+#lob .start{background:#1fa85a;font-size:22px;padding:16px}
+body.inlob #chat,body.inlob #go,body.inlob #fold{display:none!important}
+#back{position:fixed;right:8px;bottom:8px;z-index:8000;font:bold 16px sans-serif;color:#fff;background:#37f;border:0;border-radius:12px;padding:12px 18px}
+#back[hidden]{display:none}
+#ui{background:linear-gradient(180deg,#0b0d10f2,#14181de0 55%,#0b0d10c0);padding-top:0}
+#ui nav{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin:0 -24px;padding:max(8px,env(safe-area-inset-top)) 8px 8px;background:#000d;border-bottom:1px solid #fff2}
+#ui nav button{background:none;border:0;border-bottom:3px solid transparent;text-transform:uppercase;color:#aeb4bd;padding:10px 14px}
+#ui nav button.on{color:#fff;border-bottom-color:#fff}
+#ui nav .go{background:#3c9a47;color:#fff;border-radius:3px;padding:10px 26px}
+#ui button,#ui select{background:#ffffff14;border:1px solid #ffffff2e;border-radius:3px}
+#ui .main button,#ui .main button:first-child{background:#ffffff12;border:0;border-left:4px solid #e0a526;color:#fff;text-transform:uppercase}
+#ui h2{color:#e0a526;text-transform:uppercase;font-size:18px}
+#ui .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;max-width:640px}
+#ui .inv .cards button{display:block;width:100%;margin:0;border-left:0;min-height:64px;font-size:15px}
+#fig{position:relative;width:120px;height:210px;margin:0 auto}
+#fig i{position:absolute;background:var(--s);border-radius:8px}
+#fig i:nth-child(1){left:40px;top:0;width:40px;height:44px;background:#d9a07a;border-radius:50%}
+#fig i:nth-child(2){left:30px;top:48px;width:60px;height:76px}
+#fig i:nth-child(3),#fig i:nth-child(4){left:8px;top:50px;width:18px;height:80px;border-bottom:14px solid var(--k)}
+#fig i:nth-child(4){left:94px}
+#fig i:nth-child(5),#fig i:nth-child(6){left:34px;top:126px;width:23px;height:82px;background:var(--p)}
+#fig i:nth-child(6){left:63px}
+#reg,#win{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:rgba(5,12,28,.88);animation:fade .3s}
+#reg[hidden],#go[hidden]{display:none}
+#reg>div,#win>div{width:min(320px,86vw);display:grid;gap:12px;padding:24px;background:#14264a;border:2px solid #37f;border-radius:18px;color:#fff;font:16px sans-serif;animation:pop .45s cubic-bezier(.2,1.5,.4,1)}
+#reg input,#reg button,#win input,#win button{font:18px sans-serif;padding:12px;border-radius:10px;border:0}
+#reg button,#win button{background:#37f;color:#fff;font-weight:bold}
+#reg p{margin:0;min-height:1.3em;color:#ffd27a}
+#reg .bad{animation:shake .4s}
+#go{position:fixed;left:50%;bottom:18%;translate:-50% 0;z-index:9000;padding:18px 44px;font:bold 24px sans-serif;color:#072;background:#4f8;border:0;border-radius:40px;animation:pop .5s,glow 1.4s .5s infinite}
+.joined{position:fixed;left:50%;top:18%;translate:-50% 0;z-index:9001;padding:14px 26px;border-radius:14px;background:#37f;color:#fff;font:bold 20px sans-serif;white-space:nowrap;pointer-events:none;animation:join 2.6s forwards}
+#win>div{max-height:84vh;overflow:auto}
+#win .row{display:flex;justify-content:space-between;align-items:center;gap:8px;animation:pop .35s}
+#win .row button{padding:8px 12px;font-size:15px}
+@keyframes fade{from{opacity:0}}
+@keyframes pop{from{scale:.5;opacity:0}}
+@keyframes shake{25%{translate:-10px}75%{translate:10px}}
+@keyframes glow{50%{scale:1.07;box-shadow:0 0 36px #4f8}}
+@keyframes join{0%{transform:translateY(-60px) scale(.6);opacity:0}15%,80%{transform:none;opacity:1}100%{transform:translateY(-30px);opacity:0}}

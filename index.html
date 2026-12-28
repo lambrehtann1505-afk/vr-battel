@@ -4,98 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>VR Last Squad</title>
-<style>
-html,body{margin:0;overflow:hidden;background:#000;color:#fff;font-family:sans-serif}
-#tip{position:fixed;top:8px;left:8px;right:8px;text-align:center;text-shadow:0 1px 3px #000;pointer-events:none;white-space:pre-line;transition:opacity 1.2s,transform 1.2s}
-#tip.gone{opacity:0;transform:translateY(-40px)}
-#aim{--c:#fff;position:fixed;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%);pointer-events:none;filter:drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000);
-background:linear-gradient(var(--c),var(--c)) left/32% 2px,linear-gradient(var(--c),var(--c)) right/32% 2px,linear-gradient(var(--c),var(--c)) top/2px 32%,linear-gradient(var(--c),var(--c)) bottom/2px 32%,radial-gradient(circle,var(--c) 1.5px,transparent 2px);background-repeat:no-repeat}
-#aim[hidden]{display:none}
-#ui{position:fixed;inset:0;z-index:2000;overflow:auto;padding:max(20px,env(safe-area-inset-top)) 24px 90px;background:linear-gradient(90deg,#07142bf5,#07142bb0 60%,#07142b40);font-family:'Russo One',sans-serif}
-#ui h1{font-size:clamp(32px,8vw,64px);line-height:1;margin:4vh 0 24px;text-shadow:0 0 24px #37f}
-#ui button,#ui select{font:inherit;color:#fff;background:#16294d;border:2px solid #37f;padding:12px 16px}
-#ui .main button{display:block;width:min(340px,100%);margin:10px 0;text-align:left;font-size:20px}
-#ui .main button:first-child{background:#ffb21f;border-color:#ffb21f;color:#07142b}
-#ui button:focus-visible{outline:3px solid #fff}
-#ui label{display:flex;justify-content:space-between;align-items:center;gap:12px;max-width:520px;margin:8px 0}
-#ui h2{color:#8fb4ff;margin:22px 0 8px}
-#touch{position:fixed;inset:0;z-index:10;touch-action:none;user-select:none}
-#touch button{position:absolute;width:var(--b);height:var(--b);border-radius:50%;border:2px solid #fff9;background:#0008;color:#fff;font-size:calc(var(--b)/5);touch-action:none}
-#pause{position:fixed;right:10px;top:10px;z-index:20;padding:8px 14px}
-#fps{position:fixed;left:8px;bottom:8px;z-index:20}
-#VRButton{z-index:2001!important}
-body.novr #VRButton{display:none!important}
-[hidden]{display:none!important}
-#chat{position:fixed;left:8px;right:8px;top:8px;z-index:30;max-width:420px;text-shadow:0 1px 3px #000;font-family:sans-serif}
-#chat input,#ui input{font:inherit;padding:10px;background:#000a;color:#fff;border:2px solid #37f;min-width:0}
-#chat button{font:inherit;padding:10px;margin:4px 4px 0 0;background:#16294d;color:#fff;border:2px solid #37f}
-#log{max-height:28vh;overflow:auto;margin:6px 0;overflow-wrap:anywhere}
-#scope{position:fixed;inset:0;z-index:5;pointer-events:none;overflow:hidden}
-#scope svg{width:100%;height:100%}
-#scope i{position:absolute;left:50%;top:50%;width:84vmin;height:84vmin;translate:-50% -50%;border-radius:50%;border:2vmin solid #111;box-sizing:border-box;box-shadow:0 0 0 200vmax #000,inset 0 0 7vmin #000}
-</style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Russo+One&display=swap">
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
 "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
 </script>
+<link rel="stylesheet" href="style.css">
 <link rel="manifest" href="manifest.webmanifest">
-<style>
-/* телефон: компактное лобби с прокруткой */
-@media (pointer:coarse){
-#chat{max-width:min(340px,62vw)!important;max-height:calc(100dvh - 64px)!important;overflow-y:auto!important;top:56px!important;bottom:auto!important;padding:6px!important;font-size:13px!important;pointer-events:auto!important;touch-action:pan-y;overscroll-behavior:contain;background:rgba(5,12,28,.82);border-radius:12px}
-#chat *{font-size:13px!important}
-#chat button{min-height:38px;padding:6px 10px!important;margin:2px!important;border-radius:9px;width:auto!important}
-#chat input{min-height:36px;padding:4px 8px!important;width:60%!important;min-width:0}
-#chat.mini{display:none!important}
-#go{bottom:8px;padding:12px 28px;font-size:18px}
-}
-#fold{position:fixed;left:8px;top:8px;z-index:8000;min-height:42px;padding:8px 14px;font:bold 15px sans-serif;color:#fff;background:#37f;border:0;border-radius:12px}
-#fold[hidden]{display:none}
-</style>
-<style>
-#reg>div{max-height:92dvh;overflow:auto}
-#reg nav{display:flex;gap:8px}#reg nav button{flex:1}
-#reg input[hidden]{display:none}
-#reg label input{width:auto}
-#hurt{position:fixed;inset:0;z-index:20;pointer-events:none;box-shadow:inset 0 0 90px 30px #f00;opacity:0;transition:opacity .3s}
-</style>
-<style>
-#lob{position:fixed;inset:0;z-index:8500;overflow:auto;background:rgba(5,12,28,.94);color:#fff;font:16px sans-serif;padding:12px;animation:fade .3s}
-#lob[hidden]{display:none}
-#lob>div{max-width:560px;margin:auto;display:grid;gap:10px}
-#lob button{font:bold 16px sans-serif;color:#fff;background:#22407a;border:0;border-radius:12px;padding:12px;min-height:46px}
-#lob .code{font:bold 34px monospace;letter-spacing:6px;text-align:center;background:#14264a}
-#lob .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-#lob .team{display:grid;gap:6px;align-content:start;padding:8px;border-radius:14px;background:#14264a;border:2px solid var(--c)}
-#lob .team>button:first-child{background:var(--c)}
-#lob .p{display:flex;justify-content:space-between;align-items:center;background:#0b1730;border-radius:8px;padding:6px 8px;overflow-wrap:anywhere;animation:pop .35s}
-#lob .p button{min-height:32px;padding:4px 10px;background:#a22}
-#lob .start{background:#1fa85a;font-size:22px;padding:16px}
-body.inlob #chat,body.inlob #go,body.inlob #fold{display:none!important}
-#back{position:fixed;right:8px;bottom:8px;z-index:8000;font:bold 16px sans-serif;color:#fff;background:#37f;border:0;border-radius:12px;padding:12px 18px}
-#back[hidden]{display:none}
-</style>
-<style>
-#ui{background:linear-gradient(180deg,#0b0d10f2,#14181de0 55%,#0b0d10c0);padding-top:0}
-#ui nav{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin:0 -24px;padding:max(8px,env(safe-area-inset-top)) 8px 8px;background:#000d;border-bottom:1px solid #fff2}
-#ui nav button{background:none;border:0;border-bottom:3px solid transparent;text-transform:uppercase;color:#aeb4bd;padding:10px 14px}
-#ui nav button.on{color:#fff;border-bottom-color:#fff}
-#ui nav .go{background:#3c9a47;color:#fff;border-radius:3px;padding:10px 26px}
-#ui button,#ui select{background:#ffffff14;border:1px solid #ffffff2e;border-radius:3px}
-#ui .main button,#ui .main button:first-child{background:#ffffff12;border:0;border-left:4px solid #e0a526;color:#fff;text-transform:uppercase}
-#ui h2{color:#e0a526;text-transform:uppercase;font-size:18px}
-#ui .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;max-width:640px}
-#ui .inv .cards button{display:block;width:100%;margin:0;border-left:0;min-height:64px;font-size:15px}
-#fig{position:relative;width:120px;height:210px;margin:0 auto}
-#fig i{position:absolute;background:var(--s);border-radius:8px}
-#fig i:nth-child(1){left:40px;top:0;width:40px;height:44px;background:#d9a07a;border-radius:50%}
-#fig i:nth-child(2){left:30px;top:48px;width:60px;height:76px}
-#fig i:nth-child(3),#fig i:nth-child(4){left:8px;top:50px;width:18px;height:80px;border-bottom:14px solid var(--k)}
-#fig i:nth-child(4){left:94px}
-#fig i:nth-child(5),#fig i:nth-child(6){left:34px;top:126px;width:23px;height:82px;background:var(--p)}
-#fig i:nth-child(6){left:63px}
-</style>
 </head>
 <body>
 <div id="tip"></div><div id="aim"></div><div id="scope" hidden></div><div id="touch" hidden></div><button id="pause" hidden>Меню</button><div id="fps"></div><div id="chat" hidden></div><div id="ui"></div>
@@ -106,29 +21,15 @@ addEventListener('error', function(e){ fail(e.message || 'не загрузил�
 addEventListener('unhandledrejection', function(e){ fail(String(e.reason)); });
 setTimeout(function(){ if (!window.gameStarted) { var t = document.getElementById('tip'); if (!t.textContent) fail('игра не запустилась: вероятно, не загрузилась библиотека three.js с cdn.jsdelivr.net'); } }, 8000);
 </script>
-<style>
-#reg,#win{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:rgba(5,12,28,.88);animation:fade .3s}
-#reg[hidden],#go[hidden]{display:none}
-#reg>div,#win>div{width:min(320px,86vw);display:grid;gap:12px;padding:24px;background:#14264a;border:2px solid #37f;border-radius:18px;color:#fff;font:16px sans-serif;animation:pop .45s cubic-bezier(.2,1.5,.4,1)}
-#reg input,#reg button,#win input,#win button{font:18px sans-serif;padding:12px;border-radius:10px;border:0}
-#reg button,#win button{background:#37f;color:#fff;font-weight:bold}
-#reg p{margin:0;min-height:1.3em;color:#ffd27a}
-#reg .bad{animation:shake .4s}
-#go{position:fixed;left:50%;bottom:18%;translate:-50% 0;z-index:9000;padding:18px 44px;font:bold 24px sans-serif;color:#072;background:#4f8;border:0;border-radius:40px;animation:pop .5s,glow 1.4s .5s infinite}
-.joined{position:fixed;left:50%;top:18%;translate:-50% 0;z-index:9001;padding:14px 26px;border-radius:14px;background:#37f;color:#fff;font:bold 20px sans-serif;white-space:nowrap;pointer-events:none;animation:join 2.6s forwards}
-#win>div{max-height:84vh;overflow:auto}
-#win .row{display:flex;justify-content:space-between;align-items:center;gap:8px;animation:pop .35s}
-#win .row button{padding:8px 12px;font-size:15px}
-@keyframes fade{from{opacity:0}}
-@keyframes pop{from{scale:.5;opacity:0}}
-@keyframes shake{25%{translate:-10px}75%{translate:10px}}
-@keyframes glow{50%{scale:1.07;box-shadow:0 0 36px #4f8}}
-@keyframes join{0%{transform:translateY(-60px) scale(.6);opacity:0}15%,80%{transform:none;opacity:1}100%{transform:translateY(-30px);opacity:0}}
-</style>
 <script type="module">
 import * as THREE from 'three';
 import {VRButton} from 'three/addons/webxr/VRButton.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {FirePeer, initNet} from './net.js';
+import {run, neutral, resetRun, addXp, stageWon, setKind, quest, questText} from './fun.js';
+import {createParkour} from './parkour.js';
+import {joinSquad} from './zcoop.js';
+const perk = () => lobby ? neutral : run;
 
 let stats = {kills:0, wins:0}, streak = 0, lastKill = 0, lastHp = 100, lastHit = 0;
 try { stats = {...stats, ...JSON.parse(localStorage.getItem('ls-stats'))}; } catch {}
@@ -1526,13 +1427,15 @@ function visible(a,b){
 }
 function hurtBot(bot, dmg, mine){
   if (bot.dead) return;
-  bot.hp -= dmg;
+  if (mine) dmg *= perk().dmg;
+  bot.hp -= dmg / (1 + perk().stage*.12); // с каждым этапом враги крепче
   if (mine && bot.hp > 0){ const h = head(); (bot.heard ??= V(0,0,0)).set(h.x,0,h.z); bot.wait = 0; } // ранили: идёт на стрелка
   if (bot.hp > 0) return;
   bot.dead = .001;
   if (!bot.clean) bloodStain(bot.root.position);
   if (mine){
-    money += 100; beep(1000,.25); onKill();
+    money += Math.round((bot.boss ? 300 : 100) * perk().cash); beep(1000,.25); onKill();
+    addXp(bot.boss ? 100 : 10, toast); quest('kill', toast); quest(bot.kind, toast); if (bot.boss) setTimeout(() => toast('👹 Главарь повержен!'), 900);
     const away = bot.root.position.clone().sub(head()); away.y = 0; away.normalize().multiplyScalar(3.5);
     bot.vel = V(away.x, 2.8, away.z);
   }
@@ -1753,7 +1656,7 @@ function pickup(){ if (throwFlare()) return; if (off('take')) return;
 function reload(){ if (off('reload')) return;
   if (gunOK() && !(me.reload > 0) && me.ammo < GUNS[me.gun].mag && me.reserve > 0){ clickSound(); const time = GUNS[me.gun].time*1000; setTimeout(clickSound, time*.55); setTimeout(() => puff(.07,.4,'bandpass',900), time*.85); }
   if (dying > 0 || GUNS[me.gun]?.melee || !me.gun || me.reload > 0 || me.ammo === GUNS[me.gun].mag || !me.reserve) return;
-  me.reload = GUNS[me.gun].time; click(1400); buzz(.3,60);
+  me.reload = GUNS[me.gun].time * perk().reload; click(1400); buzz(.3,60);
   const gun = me.gun, m = me;
   for (const [at,f] of [[.3,180],[.68,420],[.86,700]]) setTimeout(() => {
     if (me === m && me.gun === gun && me.reload > 0){ click(f*4, .5); buzz(.5,40); }
@@ -1910,6 +1813,7 @@ function drawHud(){
 
 function nextMap(){ if (lobby || dying > 0) return; level++; matchDef = null; reset(); }
 function reset(){
+  pk.stop();
   buildMap();
   decals.forEach(removeDecal); decals = [];
   bits.forEach(b => scene.remove(b.m)); bits = [];
@@ -1926,6 +1830,9 @@ function reset(){
   equip(me.gun);
   botDiff = cfg.diff;
   bots = Array.from({length:botCount(cfg.diff)}, (_,i) => spawnBot(i));
+  document.getElementById('perks')?.remove();
+  if (!lobby && bots[0]){ bots[0].boss = true; bots[0].hp = 300; bots[0].root.scale.setScalar(1.4); } // главарь
+  if (!lobby) bots.forEach((b,i) => setKind(THREE, b, i));
   const types = Object.keys(GUNS);
   drop('pistol', V(0,0,17)); drop('rifle', V(2,0,17)); drop('mk14', V(-2,0,17));
   for (let i=0;i<30;i++) drop(types[i%3], freeSpot(1));
@@ -2145,7 +2052,8 @@ function drawMenu(){
   });
   mtex.needsUpdate = true;
 }
-function toggleMenu(){
+function toggleMenu(...a){ if (pk.on){ pk.stop(); jumpY = jumpV = 0; reset(); return; } return toggleShop(...a); }
+function toggleShop(){
   if (inRoom()) return;
   if (dying || over){ menu.visible = false; return; }
   fpage = false; menu.visible = !menu.visible; mouse = false; hover = -1; menu.scale.setScalar(.6);
@@ -2231,7 +2139,7 @@ addEventListener('resize', () => {
   if (!renderer.xr.isPresenting) quality();
 });
 
-function jump(){ if (off('jump')) return; if (!jumpY && !dying && !menu.visible) jumpV = 3.6; }
+function jump(){ if (off('jump')) return; if (pk.on){ if (pk.grounded) jumpV = 4.8; return; } if (!jumpY && !dying && !menu.visible) jumpV = 3.6; }
 let crouch = false, crouchHeld = false, turned = false, swapped = false, stride = 0;
 const VRB = {none:'Нет',rA:'A',rB:'B',rUp:'Правый стик вверх',rDown:'Правый стик вниз',rStick:'Нажать правый стик',lY:'Y',lStick:'Нажать левый стик'};
 const VRA = {reload:['Перезарядка','rA'],menu:['Магазин','rB'],jump:['Прыжок','rUp'],next:['Смена оружия','rDown'],crouch:['Присесть','lStick'],spin:['Вихрь','none'],sight:['Взять / поставить прицел','lY'],limb:['Деталь','rStick'],nade:['Граната','none'],take:['Взять','none']};
@@ -2282,7 +2190,7 @@ function controls(dt){
     d.multiplyScalar((crouch ? 2.2 : 4.5)*(spinT > 0 ? 1.8 : 1)*dt);
     if ((stride += d.length()) > 1.7){ stride = 0; step(); }
     const p = head(), q = p.clone();
-    move(q, d.x, d.z);
+    if (pk.on){ q.x += d.x; q.z += d.z; } else move(q, d.x, d.z);
     rig.position.x += q.x-p.x; rig.position.z += q.z-p.z;
   }
 }
@@ -2333,7 +2241,7 @@ let target = null, dist = 28;
   const to = aiming ? target.p : b.goal;
   b.root.rotation.y = Math.atan2(pos.x-to.x, pos.z-to.z); // лицом по -Z
   let walking = false;
-  if (aiming && !melee && dist <= 14){ // в бою не стоит: ходит вбок, вблизи отступает
+  if (aiming && !melee && dist <= (b.range ?? 14)){ // в бою не стоит: ходит вбок, вблизи отступает
     if ((b.turn = (b.turn ?? 0) - dt) <= 0){ b.turn = rnd(.6,1.6); b.side = Math.random() < .5 ? -1 : 1; }
     const d = V(to.x-pos.x,0,to.z-pos.z).normalize();
     const back = dist < 6 ? -1 : 0, step = [1.2,2,2.8][cfg.diff]*dt;
@@ -2341,11 +2249,11 @@ let target = null, dist = 28;
     move(pos, (-d.z*b.side + d.x*back)*step, (d.x*b.side + d.z*back)*step); walking = true;
     if (Math.hypot(pos.x-ox,pos.z-oz) < step*.5) b.side *= -1; // упёрся: в другую сторону
   }
-  if (!aiming || dist > (melee ? 1.5 : 14)){
+  if (!aiming || dist > (melee ? 1.5 : b.range ?? 14)){
     const d = V(to.x-pos.x,0,to.z-pos.z);
     if (d.length() < 1) b.goal.copy(freeSpot(1, Math.max(5, radius*.6)));
     else {
-      d.normalize().multiplyScalar([2.6,3.2,3.8][cfg.diff]*dt);
+      d.normalize().multiplyScalar([2.6,3.2,3.8][cfg.diff]*(b.spd ?? 1)*dt);
       const ox = pos.x, oz = pos.z;
       move(pos, d.x, d.z); walking = true;
       if (Math.hypot(pos.x-ox,pos.z-oz) < d.length()*.5){
@@ -2372,15 +2280,15 @@ let target = null, dist = 28;
   }
   if (aiming && !melee && b.cd <= 0){
     const g = GUNS[b.gun];
-    b.cd = g.rate + rnd(.5,1.4)*[1.8,1,.45][cfg.diff]; // сложность: как часто стреляют
+    b.cd = (g.rate + rnd(.5,1.4)*[1.8,1,.45][cfg.diff]) * (b.slow ?? 1); // сложность: как часто стреляют
     const from = V(.38,1.45,-.8).multiplyScalar(size).applyQuaternion(b.root.quaternion).add(pos);
-    const hit = Math.random() < Math.max(.1, .55 - dist*.015)*(target.player ? [.6,1,1.4][cfg.diff] : 1); // и как метко
+    const hit = Math.random() < (Math.max(.1, .55 - dist*.015) + (b.aim ?? 0))*(target.player ? [.6,1,1.4][cfg.diff] : 1); // и как метко
     const end = target.p.clone().add(hit ? V(0,-.3,0) : V(rnd(-1.5,1.5),rnd(-.8,.8),rnd(-1.5,1.5)));
     tracer(from, end);
     shot(Object.keys(GUNS).find(k => GUNS[k] === g) ?? 'rifle', from.distanceTo(p));
     if (hit){
-      const dmg = g.dmg*(g.pellets > 1 ? 3 : 1);
-      if (target.player){ me.hp -= dmg*[.25,.5,.9][cfg.diff]; thump(130,45,.18,.6); puff(.12,.4,'lowpass',700); }
+      const dmg = g.dmg*(g.pellets > 1 ? 3 : 1)*(b.power ?? 1);
+      if (target.player){ me.hp -= dmg*[.25,.5,.9][cfg.diff] * perk().armor * (1 + perk().stage*.08); thump(130,45,.18,.6); puff(.12,.4,'lowpass',700); }
       else hurtBot(target.bot, dmg);
     }
   }
@@ -2414,12 +2322,18 @@ function apply(){
   buildTouch();
 }
 const el = (tag, text, parent, click) => { const e = document.createElement(tag); e.textContent = text; if (click) e.onclick = click; parent.append(e); return e; };
+function chooseMode(){
+  const card = panel('Во что играем?');
+  el('button','🔫 Играть офлайн',card,() => { closeWin(); chooseMap(i => startOffline(i)); });
+  el('button','🏃 Паркур (обби)',card,() => { closeWin(); chooseParkour(); });
+  el('button','Назад',card,closeWin);
+}
 function show(page='main', note=''){
   open = true; waiting = null; ui.hidden = false; release(); document.exitPointerLock?.();
   ui.innerHTML = '';
   const nav = el('nav','',ui);
   for (const [id,t] of [['main','Главная'],['inv','Инвентарь'],['set','Настройки']]) el('button',t,nav,() => show(id)).className = page === id ? 'on' : '';
-  el('button', started ? 'ПРОДОЛЖИТЬ' : 'ИГРАТЬ', nav, started ? play : () => chooseMap(i => startOffline(i))).className = 'go';
+  el('button', started ? 'ПРОДОЛЖИТЬ' : 'ИГРАТЬ', nav, started ? play : chooseMode).className = 'go';
   el('h1', {main:'Last Squad', inv:'Инвентарь', join:'Лобби'}[page] ?? 'Настройки', ui);
   const box = el('div','',ui); box.className = page;
   if (page === 'join'){
@@ -2440,6 +2354,7 @@ el('button','Создать лобби',box,() => go(true));
 el('p', statsText(), box);
     if (started) el('button','Продолжить',box,play);
     el('button', started ? 'Новая офлайн-игра' : 'Играть офлайн', box, () => chooseMap(i => startOffline(i)));
+    if (!lobby) { el('button','🏃 Паркур',box,chooseParkour); el('p',questText(),box); }
     if (!lobby){
   const row = el('div','Сложность ботов: ',box);
   ['Легко','Нормально','Тяжело'].forEach((name, i) => {
@@ -2647,43 +2562,104 @@ for (const n of ['touchstart','mousedown','pointerdown']) zBtn.addEventListener(
 zBtn.textContent = '🔥 Бросить шашку'; zBtn.onclick = e => { e.stopPropagation(); throwFlare(); };
 const zBoard = new THREE.Mesh(new THREE.PlaneGeometry(.8,.15), new THREE.MeshBasicMaterial({transparent:true, depthTest:false}));
 zBoard.position.set(0,.28,-1.2); zBoard.renderOrder = 10;
+const ZTYPES = [{hp:40, speed:2, size:1}, {hp:25, speed:3.6, size:.85}, {hp:150, speed:1.1, size:1.35}, {hp:600, speed:1.6, size:2}];
+async function startSquad(room){
+  try { await fb(); } catch { return toast('Нет связи с Firebase'); }
+  if (!F.auth.currentUser) return register(() => startSquad(room));
+  startZombie();
+  zombie.net = joinSquad(F, dbRef, room, myNick, () => toast('Отряд недоступен: проверьте правила Firebase'));
+  toast('Отряд ' + room + ': друзья должны выбрать тот же номер');
+}
+function squadFrame(Z, dt){
+  const N = Z.net; if (!N.ready) return;
+  const list = Object.entries(N.others), boss = list.find(([,p]) => p.s);
+  const wasHost = N.host;
+  N.host = !boss || (wasHost && N.uid < boss[0]);
+  for (const [id,p] of list){
+    let a = Z.mates.get(id);
+    if (!a){ a = new THREE.Group(); box(.5,1.3,.35,0x22d3ee,0,.65,0,a); box(.35,.35,.35,0xd9a07a,0,1.55,0,a); Z.g.add(a); Z.mates.set(id,a); toast(String(p.n).slice(0,16) + ' в отряде'); }
+    a.position.set(+p.x||0, 0, +p.z||0);
+    if (!N.host) continue;
+    const seen = Z.seen[id] ??= {};
+    for (const [zid,total] of Object.entries(p.d ?? {})){ // урон от напарников
+      const key = zid.slice(1), m = Z.zs.find(m => String(m.userData.id) === key);
+      if (m && (m.userData.hp -= total - (seen[key] ?? 0)) <= 0) killZombie(m);
+      seen[key] = total;
+    }
+    if (p.flare && Z.phase === 'flare') placeFlare(+p.flare[0]||0, +p.flare[1]||0);
+  }
+  for (const [id,a] of Z.mates) if (!N.others[id]){ a.removeFromParent(); Z.mates.delete(id); }
+  const h = boss?.[1].s;
+  if (!N.host && h && Z.phase !== 'cut'){
+    const ids = new Set();
+    for (const [id,type,x,z] of h.z ?? []){
+      ids.add(id);
+      const m = Z.zs.find(m => m.userData.id === id) ?? makeZombie(x,z,type,id);
+      m.position.x = x; m.position.z = z;
+    }
+    for (const m of [...Z.zs]) if (!ids.has(m.userData.id)) killZombie(m);
+    if (h.spot && !Z.spot) placeFlare(h.spot[0], h.spot[1]);
+    if (h.phase === 'go' && !Z.heli) addHeli(Z);
+    if (h.phase !== 'cut'){ Z.phase = h.phase; Z.t = h.t; } else if (Z.heli) startExit(Z);
+  }
+  if ((N.sent += dt) < .1) return;
+  N.sent = 0;
+  const p = head(), r = v => Math.round(v*10)/10, data = {x:r(p.x), z:r(p.z), d:Z.dmg};
+  if (Z.flare) data.flare = Z.flare;
+  if (N.host) data.s = {phase:Z.phase, t:r(Z.t), spot:Z.spot ? [r(Z.spot.x), r(Z.spot.z)] : null, z:Z.zs.map(m => [m.userData.id, m.userData.type, r(m.position.x), r(m.position.z)])};
+  N.send(data);
+}
+function killZombie(m){ zombie.zs.splice(zombie.zs.indexOf(m),1); m.removeFromParent(); puff(.25,.35,'lowpass',350); }
+function addHeli(Z){ Z.heli = makeHeli(); Z.heli.position.copy(Z.spot).setY(25); Z.g.add(Z.heli); }
+function startExit(Z){ Z.phase = 'cut'; Z.t = 0; Z.zs.forEach(m => m.removeFromParent()); Z.zs = []; }
 function startZombie(){
+  zombie?.net?.leave();
   level = 0; matchDef = {name:'Кладбище', sky:0x1b2433, ground:'#2f3a29', wall:'#55554c', roof:0x1c1c1c, trees:'pine', nTree:30, nBox:20, houses:[[-22,-18],[20,-14],[-18,20]]};
   reset(); deaths = 0; play();
   bots.forEach(b => b.root.removeFromParent()); bots.length = 0;
   me.main = 'rifle'; me.store.rifle = {ammo:30, reserve:240}; setSlot(3); me.store.mini = {ammo:15, reserve:120};
   const g = new THREE.Group(); scene.add(g);
   for (let i=0;i<45;i++){ const x = rnd(-30,30), z = rnd(-30,30); box(.6,.9,.18,0x777d80,x,.45,z,g); box(.5,.12,.9,0x3b2f22,x,.06,z+.6,g); }
-  zombie = {owner:me, g, zs:[], phase:'survive', t:90, spawn:2, sound:0, text:''};
+  zombie = {owner:me, g, zs:[], phase:'survive', t:90, spawn:2, sound:0, text:'', next:1, dmg:{}, seen:{}, mates:new Map()};
 }
-function makeZombie(x,z){
+function makeZombie(x,z,type,id){
+  type ??= Math.random() < .6 ? 0 : Math.random() < .6 ? 1 : 2;
+  const kind = ZTYPES[type];
+  if (id) zombie.next = Math.max(zombie.next, id+1); // чтобы номера не повторялись при смене ведущего
+  if (type === 3) zombie.boss = true;
   const m = new THREE.Group(), skin = 0x6f9a5b, cloth = [0x3c4650,0x4a3b32,0x2f4236][Math.floor(rnd(0,3))];
   for (const s of [-.13,.13]) box(.18,.8,.2,0x262a30,s,.4,0,m);
   box(.5,.65,.28,cloth,0,1.12,0,m);
   for (const s of [-.33,.33]) box(.13,.13,.65,skin,s,1.33,.3,m);
   box(.32,.34,.3,skin,0,1.63,0,m).userData.head = true;
   for (const s of [-.08,.08]) box(.06,.04,.02,0xff2200,s,1.67,.16,m);
-  m.position.set(x,0,z); m.userData = {hp:40, cd:0, speed:rnd(1.5,2.6)};
+  m.position.set(x,0,z); m.scale.setScalar(kind.size); m.userData = {type, id:id ?? zombie.next++, hp:kind.hp, cd:0, speed:kind.speed*rnd(.85,1.15)};
   zombie.g.add(m); zombie.zs.push(m);
+  return m;
 }
 function zombieHit(mesh, dmg){
   const m = mesh.parent; if (!zombie?.zs.includes(m)) return;
   const head_ = !!mesh.userData.head; dmg *= head_ ? 3 : 1;
   damageNumber(mesh.getWorldPosition(V()), dmg, head_); hitMarker();
-  if ((m.userData.hp -= dmg) <= 0){ zombie.zs.splice(zombie.zs.indexOf(m),1); m.removeFromParent(); puff(.25,.35,'lowpass',350); }
+  if (zombie.net && !zombie.net.host){ const k = 'z' + m.userData.id; zombie.dmg[k] = (zombie.dmg[k] ?? 0) + dmg; return; }
+  if ((m.userData.hp -= dmg) <= 0) killZombie(m);
 }
 const zTargets = () => zombie ? zombie.zs.flatMap(m => m.children) : [];
 function throwFlare(){
   if (zombie?.phase !== 'flare') return false;
   const f = camera.getWorldDirection(V()).setY(0).normalize(), p = head().addScaledVector(f,6);
   p.x = THREE.MathUtils.clamp(p.x,-18,18); p.z = THREE.MathUtils.clamp(p.z,-18,18);
-  zombie.spot = V(p.x,0,p.z);
+  if (zombie.net && !zombie.net.host){ zombie.flare = [p.x, p.z]; toast('Шашка брошена'); }
+  else placeFlare(p.x, p.z);
+  return true;
+}
+function placeFlare(x,z){
+  zombie.spot = V(x,0,z);
   const fl = new THREE.Group(); fl.position.copy(zombie.spot);
   box(.12,.3,.12,0xcc2222,0,.15,0,fl);
   const smoke = new THREE.Mesh(new THREE.CylinderGeometry(.6,.15,14,10,1,true), new THREE.MeshBasicMaterial({color:0xff4422, transparent:true, opacity:.35, side:THREE.DoubleSide, depthWrite:false}));
   smoke.position.y = 7; fl.add(smoke); zombie.g.add(fl);
   zombie.phase = 'hold'; zombie.t = 39; puff(1,.5,'highpass',2000);
-  return true;
 }
 function makeHeli(){
   const h = new THREE.Group();
@@ -2696,22 +2672,25 @@ function makeHeli(){
 function zombieFrame(dt){
   if (!zombie) return;
   const Z = zombie, vr = renderer.xr.isPresenting;
-  if (Z.owner !== me || lobby){ Z.g.removeFromParent(); zBoard.removeFromParent(); zHud.style.display = zBtn.style.display = 'none'; zombie = null; return; }
+  if (Z.owner !== me || lobby){ Z.net?.leave(); Z.g.removeFromParent(); zBoard.removeFromParent(); zHud.style.display = zBtn.style.display = 'none'; zombie = null; return; }
   const active = (vr || ui.hidden) && !(vr && menu.visible) && !over && !dying;
   zHud.style.display = active && !vr ? 'block' : 'none';
   zBtn.style.display = active && !vr && Z.phase === 'flare' ? 'block' : 'none';
   zBoard.visible = vr && active;
+  if (Z.net && !over) squadFrame(Z, dt);
   if (!active) return;
-  const p = head(), cut = Z.phase === 'cut';
-  if (!cut && (Z.spawn -= dt) <= 0 && Z.zs.length < 10){
+  const p = head(), cut = Z.phase === 'cut', guest = !!Z.net && !Z.net.host;
+  const prey = [p, ...[...Z.mates.values()].map(a => a.position)];
+  if (!cut && !guest && (!Z.net || Z.net.ready) && (Z.spawn -= dt) <= 0 && Z.zs.length < 10 + Z.mates.size*4){
     const a = rnd(0,Math.PI*2); makeZombie(p.x+Math.cos(a)*18, p.z+Math.sin(a)*18);
     Z.spawn = Z.phase === 'survive' ? 2.8 : 1.6;
   }
   for (const m of Z.zs){
-    const dx = p.x-m.position.x, dz = p.z-m.position.z, d = Math.hypot(dx,dz);
+    const gap = v => Math.hypot(v.x-m.position.x, v.z-m.position.z), aim = prey.reduce((a,c) => gap(c) < gap(a) ? c : a);
+    const dx = aim.x-m.position.x, dz = aim.z-m.position.z, d = Math.hypot(dx,dz);
     m.rotation.y = Math.atan2(dx,dz); m.rotation.z = Math.sin(performance.now()*.006+m.id)*.08;
-    if (d > (cut ? 2 : .9)){ const s = m.userData.speed*(cut ? 1.5 : 1)*dt/d; m.position.x += dx*s; m.position.z += dz*s; }
-    else if (!cut && (m.userData.cd -= dt) <= 0){ m.userData.cd = 1.1; me.hp -= 8*[.6,1,1.4][cfg.diff]; thump(130,45,.18,.6); puff(.12,.5,'bandpass',900); }
+    if (!guest && d > .9){ const s = m.userData.speed*dt/d; m.position.x += dx*s; m.position.z += dz*s; }
+    else if (gap(p) <= 1.1 && (m.userData.cd -= dt) <= 0){ m.userData.cd = 1.1; me.hp -= 8*[.6,1,1.4][cfg.diff]; thump(130,45,.18,.6); puff(.12,.5,'bandpass',900); }
   }
   if ((Z.sound -= dt) <= 0 && Z.zs.length){ Z.sound = rnd(1,2.5); puff(.7,.3,'bandpass',rnd(180,380),{q:6, end:120}); }
   if (Z.heli){
@@ -2721,34 +2700,29 @@ function zombieFrame(dt){
   }
   let text = '';
   if (Z.phase === 'survive' || Z.phase === 'hold'){
-    Z.t -= dt;
+    if (!guest) Z.t -= dt;
     text = (Z.phase === 'survive' ? 'Выживи: ' : 'Держись, вертолёт летит: ')+Math.max(0, Math.ceil(Z.t))+' с';
-    if (Z.t <= 0){
+    if (Z.phase === 'hold' && !guest && !Z.boss){ Z.boss = makeZombie(p.x, p.z-18, 3); toast('🧟 Идёт вожак!'); }
+    if (Z.t <= 0 && !guest){
       if (Z.phase === 'survive') Z.phase = 'flare';
-      else { Z.phase = 'go'; Z.heli = makeHeli(); Z.heli.position.copy(Z.spot).setY(25); Z.g.add(Z.heli); }
+      else { Z.phase = 'go'; addHeli(Z); }
     }
   } else if (Z.phase === 'flare') text = vr ? 'Брось шашку: боковая кнопка (grip)' : 'Брось сигнальную шашку!';
   else if (Z.phase === 'go'){
     text = 'Беги к вертолёту!';
     if (Z.heli.position.y === 0 && Math.hypot(p.x-Z.spot.x, p.z-Z.spot.z) < 4){
-      Z.phase = 'cut'; Z.t = 0;
-      Z.from = Z.spot.clone().add(V(13,0,0));
-      Z.zs.forEach(m => m.removeFromParent()); Z.zs = [];
-      for (let i=0;i<14;i++) makeZombie(Z.from.x+rnd(3,11), Z.from.z+rnd(-6,6));
+      startExit(Z);
     }
   } else {
-    // катсцена: 0–4 с бежим, 4–5 с залезаем, дальше взлёт
-    Z.t += dt; const t = Z.t;
-    const run = Math.min(1,t/4), climb = THREE.MathUtils.clamp(t-4,0,1), fly = Math.max(0,t-5);
-    Z.heli.position.y = fly*fly*.8;
-    const at = Z.from.clone().lerp(Z.spot.clone().add(V(1.6,0,0)), run).lerp(Z.spot.clone().add(V(.7,0,0)), climb);
-    rig.position.x += at.x-p.x; rig.position.z += at.z-p.z;
-    rig.position.y = climb*.5 + Z.heli.position.y + (run < 1 ? Math.abs(Math.sin(t*11))*(vr ? 0 : .12) : 0);
-    if (!vr) camera.rotation.set(fly ? -Math.min(.7,fly*.3) : 0, (t < 5 ? Math.PI/2 : -Math.PI/2) - rig.rotation.y, 0, 'YXZ');
+    Z.t += dt;
+    const fly = Math.max(0, Z.t-1);
+    Z.heli.position.y = fly*fly*.6;
+    rig.position.x += Z.spot.x+1.6-p.x; rig.position.z += Z.spot.z-p.z;
+    rig.position.y = Z.heli.position.y + .4;
     if (weapon3d) weapon3d.visible = false;
     touch.hidden = true;
-    text = t < 4 ? 'БЕГИ!' : t < 5 ? 'Залезай!' : 'Улетаем!';
-    if (t > 10){ over = performance.now(); result = 'СПАСЁН! Курок: дальше'; onWin(); }
+    text = 'Улетаем! Отряд спасён';
+    if (Z.t > 7){ Z.net?.leave(); Z.net = null; over = performance.now(); result = 'СПАСЁН! Курок: дальше'; onWin(); }
   }
   if (text !== Z.text){
     Z.text = zHud.textContent = text;
@@ -2759,7 +2733,7 @@ function zombieFrame(dt){
 function chooseMap(done, stay){
   picker = [done, stay]; release(); document.exitPointerLock?.();
   const list = MAPS.map((m,i) => [m.name, () => { closePicker(); done(i); }]);
-  if (!lobby && !stay) list.push(['🧟 Зомби: выживание', () => { closePicker(); startZombie(); }]);
+  if (!lobby && !stay) list.push(['🧟 Зомби: один', () => { closePicker(); startZombie(); }], ...[1,2].map(n => ['🧟 С друзьями: отряд ' + n, () => { closePicker(); startSquad(n); }]));
   if (stay) list.push(['Остаться на этой', () => { closePicker(); buildTouch(); }]);
   board3d.clear();
   if (renderer.xr.isPresenting){
@@ -2794,7 +2768,7 @@ function animateIntro(dt){
   banner.scale.set(.8*k,.15*k,1); fade.material.color.set(0); fade.material.opacity = Math.max(0, introT-2.7);
   banner.visible = introT > 0;
 }
-function startOffline(i){ level = i; matchDef = null; reset(); deaths = 0; play(); intro(); }
+function startOffline(i){ resetRun(); level = i; matchDef = null; reset(); deaths = 0; play(); intro(); }
 function hostStart(i){
   if (!Number.isInteger(i) || !MAPS[i]) return;
   const msg = {t:'start', map:i, seed:Math.random()*1e9|0, def:MAPS[i]}; // описание карты уходит всем, даже своим
@@ -3048,112 +3022,10 @@ const hear = call => call.on('stream', st => {
 });
 const call = id => { if (id !== lobby.peer.id) hear(lobby.peer.call(id, lobby.stream)); };
 // связь между игроками: знакомство через Firebase, игра и голос напрямую (WebRTC)
-// TURN: вставьте username и credential из личного кабинета metered.ca
-const TURN_USER = '6cb111760e5f63930ad59e44', TURN_PASS = 'AHPTDlklrY+KXTc0';
-const ICE = {iceServers:[{urls:'stun:stun.rtc.yandex.net:3478'}, {urls:'stun:stun.l.google.com:19302'}]};
-if (TURN_USER && TURN_PASS) ICE.iceServers.push({urls:['turn:global.relay.metered.ca:80', 'turn:global.relay.metered.ca:80?transport=tcp', 'turn:global.relay.metered.ca:443', 'turns:global.relay.metered.ca:443?transport=tcp'], username:TURN_USER, credential:TURN_PASS});
-class Emitter {
-  events = {};
-  on(n, f){ (this.events[n] ??= []).push(f); }
-  once(n, f){ this.on(n, f); }
-  emit(n, v){ (this.events[n] ?? []).forEach(f => f(v)); }
-}
-class Link extends Emitter {
-  open = false; ready = false; waiting = []; closed = false;
-  constructor(owner, peer, cid, kind){
-    super(); Object.assign(this, {owner, peer, cid, kind});
-    const pc = this.peerConnection = new RTCPeerConnection(ICE);
-    pc.onicecandidate = e => e.candidate && owner.post(peer, {type:'ice', cid, data:JSON.stringify(e.candidate)});
-    pc.ontrack = e => this.emit('stream', e.streams[0]);
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed'){ if (kind === 'data' && !this.open) owner.emit('error', {type:'p2p'}); this.close(); }
-    };
-  }
-  channel(dc){
-    this.dc = dc;
-    dc.onopen = () => { this.open = true; this.emit('open'); };
-    dc.onmessage = e => this.emit('data', JSON.parse(e.data));
-    dc.onclose = () => this.close();
-  }
-  send(m){ if (this.dc?.readyState === 'open') this.dc.send(JSON.stringify(m)); }
-  async describe(type){
-    const pc = this.peerConnection;
-    await pc.setLocalDescription(await (type === 'offer' ? pc.createOffer() : pc.createAnswer()));
-    await this.owner.post(this.peer, {type, cid:this.cid, kind:this.kind, data:JSON.stringify(pc.localDescription)});
-  }
-  async remote(sdp){
-    await this.peerConnection.setRemoteDescription(JSON.parse(sdp));
-    this.ready = true;
-    for (const c of this.waiting.splice(0)) await this.peerConnection.addIceCandidate(c);
-  }
-  async answer(stream){
-    await this.remote(this.offer);
-    stream?.getTracks().forEach(t => this.peerConnection.addTrack(t, stream));
-    await this.describe('answer');
-  }
-  close(){
-    if (this.closed) return;
-    this.closed = true; this.open = false; this.peerConnection.close(); this.emit('close');
-  }
-}
-class FirePeer extends Emitter {
-  links = new Map(); connections = {}; destroyed = false; disconnected = false;
-  constructor(id){ super(); this.id = id; this.start().catch(e => this.emit('error', {type: e?.type === 'auth' ? 'auth' : 'rules', detail: e?.code ?? e?.message ?? ''})); }
-  async start(){
-    const user = F.auth.currentUser;
-    if (!user) throw {type:'auth'}; // не вошли в аккаунт: без него Firebase не пустит
-    this.uid = user.uid;
-    const owner = dbRef('rtc/owners/'+this.id), box = dbRef('rtc/box/'+this.id);
-    await F.set(owner, this.uid);
-    await F.onDisconnect(box).remove(); await F.onDisconnect(owner).remove();
-    this.stop = F.onChildAdded(box, v => { const m = v.val(); F.remove(v.ref); this.receive(m).catch(e => console.warn(e)); });
-    // после обрыва связи (свернули игру, сменилась сеть) Firebase удаляет лобби: записываем его заново
-    this.watch = F.onValue(dbRef('.info/connected'), v => {
-      if (!v.val() || this.destroyed) return;
-      F.onDisconnect(box).remove().then(() => F.onDisconnect(owner).remove()).then(() => F.set(owner, this.uid)).catch(e => console.warn(e));
-    });
-    this.emit('open');
-  }
-  post(to, m){ return F.set(F.push(dbRef('rtc/box/'+to)), {...m, from:this.id}).catch(() => {}); }
-  make(peer, cid, kind){
-    const l = new Link(this, peer, cid, kind);
-    this.links.set(cid, l); (this.connections[peer] ??= []).push(l);
-    return l;
-  }
-  dial(peer, kind, setup){
-    const l = this.make(peer, Math.random().toString(36).slice(2), kind);
-    setup(l);
-    F.get(dbRef('rtc/owners/'+peer)).then(v => v.exists() ? l.describe('offer') : this.emit('error', {type:'peer-unavailable'}))
-      .catch(() => this.emit('error', {type:'rules'}));
-    return l;
-  }
-  connect(peer){ return this.dial(peer, 'data', l => l.channel(l.peerConnection.createDataChannel('game'))); }
-  call(peer, stream){ return this.dial(peer, 'media', l => stream.getTracks().forEach(t => l.peerConnection.addTrack(t, stream))); }
-  async receive(m){
-    let l = this.links.get(m.cid);
-    if (m.type === 'offer'){
-      l ??= this.make(m.from, m.cid, m.kind);
-      l.offer = m.data;
-      if (m.kind === 'media') return this.emit('call', l);
-      l.peerConnection.ondatachannel = e => l.channel(e.channel);
-      this.emit('connection', l);
-      return l.answer();
-    }
-    if (m.type === 'ice'){
-      l ??= this.make(m.from, m.cid, 'media');
-      const c = JSON.parse(m.data);
-      return l.ready ? l.peerConnection.addIceCandidate(c) : l.waiting.push(c);
-    }
-    if (l) return l.remote(m.data);
-  }
-  reconnect(){}
-  destroy(){
-    this.destroyed = true; this.stop?.(); this.watch?.(); this.links.forEach(l => l.close());
-    F.remove(dbRef('rtc/box/'+this.id)).then(() => F.remove(dbRef('rtc/owners/'+this.id))).catch(() => {});
-  }
-}
 async function enterLobby(name, code, host){
   try { await fb(); } catch { return show('main','Нет связи с Firebase. Проверьте интернет.'); }
+  await initNet(F);
+  pk.stop();
   try { localStorage.setItem('br-name', name); } catch {}
   const room = new THREE.Group(), id = 'br-lobby-'+code;
   lobby = {teams:{}, want:wantTeam, code, name, host, room, conns:new Map(), people:new Map(), audio:{}, lines:[], sent:0, voice:true, text:true};
@@ -3548,11 +3420,31 @@ function updateSight(){
 }
 
 const clock = new THREE.Clock();
+const pk = createParkour({THREE, scene, camera, rig, beep, toast, addXp, onFinish:() => quest('parkour', toast)});
+async function startParkour(online){
+  if (online){
+    try { await fb(); } catch { return show('main','Нет связи с Firebase'); }
+    if (!F.auth.currentUser) return register(() => startParkour(true));
+  }
+  zombie?.net?.leave(); zombie?.g.removeFromParent(); zombie = null; zHud.style.display = zBtn.style.display = 'none';
+  [jumpY, jumpV] = pk.begin(); duck = 0; menu.visible = false; play();
+  if (online) pk.connect(F, dbRef, myNick, () => toast('Сервер недоступен: проверьте правила Firebase'));
+}
+function chooseParkour(){
+  const card = panel('🏃 Паркур');
+  el('button','Играть одному',card,() => { closeWin(); startParkour(false); });
+  el('button','🌍 Общий сервер',card,() => { closeWin(); startParkour(true); });
+  el('button','Назад',card,closeWin);
+}
 level = cfg.map; reset(); apply(); show();
 window.gameStarted = true;
 let frames = 0, since = 0;
 renderer.setAnimationLoop(() => {
   const raw = clock.getDelta(), dt = paused() ? 0 : Math.min(raw, .05);
+  if (pk.on){
+    if (!paused()){ controls(dt); [jumpY, jumpV] = pk.update(dt, jumpY, jumpV); rig.position.y = duck + jumpY; }
+    $('aim').hidden = true; $('tip').textContent = ''; renderer.render(scene, camera); return;
+  }
   if (inRoom()){ lobbyFrame(dt); $('aim').hidden = true; $('tip').textContent = ''; renderer.render(scene, camera); return; }
   frames++; since += raw;
   if (since > .5){ $('fps').textContent = cfg.fps ? Math.round(frames/since)+' FPS' : ''; frames = since = 0; }
@@ -3877,12 +3769,12 @@ function statsText(){
 function onKill(){
   const now = performance.now(); streak = now - lastKill < 6000 ? streak + 1 : 1; lastKill = now;
   stats.kills++; saveStats();
-  me.hp = Math.min(100, me.hp + 20); // награда за убийство
+  me.hp = Math.min(100, me.hp + 20 + perk().heal); // награда за убийство
   const title = ['💥 Убийство!','🔥 Двойное убийство!','⚡ Тройное убийство!','☠️ МЯСОРУБКА!','👑 ЛЕГЕНДА!'][Math.min(streak,5)-1];
   toast(title + ' +20 HP');
   for (let i=0;i<Math.min(streak,5);i++) setTimeout(() => beep(600 + i*200, .12), i*90); // фанфара
 }
-function onWin(){ stats.wins++; saveStats(); toast('🏆 Победа!'); }
+function onWin(){ if (!lobby) stageWon(renderer.xr.isPresenting, toast); addXp(50, toast); quest('win', toast); stats.wins++; saveStats(); toast('🏆 Победа!'); }
 const hurtFx = document.body.appendChild(document.createElement('div')); hurtFx.id = 'hurt';
 setInterval(() => {
   if (!me || over){ hurtFx.style.opacity = 0; return; }
@@ -3987,7 +3879,11 @@ function showScore(next, win){
   score = next;
   if (win){ toast('🏆 Победила ' + TEAMS[win][0].toLowerCase() + ' команда!'); if (lobby.teams[lobby.peer.id] === win) onWin(); }
 }
+const lastFrag = new Map(); // не чаще одной смерти игрока в 3 секунды
 function addFrag(victim){
+  const now = performance.now();
+  if (now - (lastFrag.get(victim) ?? -Infinity) < 3000) return;
+  lastFrag.set(victim, now);
   const team = {blue:'red', red:'blue'}[lobby.teams[victim]];
   if (!team) return;
   const next = {...score, [team]: score[team] + 1}, win = next[team] >= WIN ? team : null;
